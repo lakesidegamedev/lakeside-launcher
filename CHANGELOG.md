@@ -1,12 +1,12 @@
 # Changelog
 
 ## Unreleased
-### Wave 2
+
+## 1.0.0 (2026-12-26)
+
 - Per-game **Save Backups** backend (`src-tauri/src/saves.rs`) and UI panel (`list_save_backups`, `create_save_backup`, `restore_save_backup`, `delete_save_backup`) with running-game restore guards, strict path/symlink validation, and 256 MiB snapshot caps.
 - Upgraded **Achievements Hub** with circular SVG completion ring, live search filter, and `Native Snapshot` / `Account Synced` source badges.
 - Added **Release Notes** modal, **Keyboard Shortcuts** overlay (`?`, `1`–`5` navigation hotkeys, `Ctrl+K`/`Cmd+K`), and subtle ambient aurora lake-glow lighting across all three themes honoring `prefers-reduced-motion`.
-
-
 - Visual and UX overhaul across Home, Library, Game pages, Store, Downloads, Account, and a new Settings screen. Three selectable themes (Midnight Lake, Obsidian, Daybreak), layered translucent glass surfaces, ambient gradients, per-game accent glows, crisp navigation icons, and full reduced-motion support.
 - Command Palette (`Ctrl+K` / `Cmd+K`) to jump to any game, launch directly, switch tabs, or change themes from the keyboard.
 - Quick launch pinned/installed games in the navigation rail with live Running status indicators, plus running-game guards that prevent modifying or uninstalling a game while it is open.
