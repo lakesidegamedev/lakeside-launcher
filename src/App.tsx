@@ -12,6 +12,16 @@ import {
   type Product,
 } from "./catalog";
 import { createPlatformClient, type Session } from "./platform/client";
+import {
+  LANGUAGE_LOCALES,
+  LanguageProvider,
+  readLanguage,
+  translate,
+  writeLanguage,
+  type LauncherLanguage,
+  type TranslationKey,
+  type TranslationVars,
+} from "./i18n";
 import { buildSignInUrl, type SignInProvider } from "./lib/signin";
 import {
   beginSignIn,
@@ -121,6 +131,18 @@ export function App(): JSX.Element {
   const [client] = useState(createPlatformClient);
   const demo = client.mode === "demo" && !isDesktop();
   const platform = useMemo(detectPlatform, []);
+  const [language, setLanguage] = useState<LauncherLanguage>(readLanguage);
+  const handleLanguage = useCallback((next: LauncherLanguage) => {
+    setLanguage(next);
+    writeLanguage(next);
+  }, []);
+  const t = useCallback(
+    (key: TranslationKey, vars?: TranslationVars) => translate(language, key, vars),
+    [language],
+  );
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   const [session, setSession] = useState<Session | null>(null);
   const [serverEntitlements, setEntitlements] = useState<Entitlements>({});
@@ -172,7 +194,7 @@ export function App(): JSX.Element {
   const [paletteOpen, setPaletteOpen] = useState(false);
   // Free weekend: while the studio switch is on, signed-in players can install and play paid games.
   const freeNow = session ? freeAccess : FREE_ACCESS_OFF;
-  const freeText = freeUntilText(freeNow);
+  const freeText = freeUntilText(freeNow, new Date(), language);
   const freeIds = freeGrantedIds(freeNow, serverEntitlements);
   const entitlements = withFreeAccess(freeNow, serverEntitlements);
   // Staff-only previews appear only for an account that really holds the grant.
@@ -570,7 +592,7 @@ export function App(): JSX.Element {
       const next = await client.exchange("demo");
       setSession(next);
       await refreshEntitlements();
-      setNotice("Signed in to a local demo session. Purchases are simulated.");
+      setNotice(t("app.signedInDemo"));
       return;
     }
 
@@ -583,13 +605,13 @@ export function App(): JSX.Element {
           const next = await client.exchange(code);
           setSession(next);
           await refreshEntitlements();
-          setNotice(`Signed in as ${next.username}.`);
+          setNotice(t("app.signedInAs", { username: next.username }));
         } catch (error) {
           setNotice(message(error));
         }
       });
       await openExternal(buildSignInUrl(provider, start.port, start.state));
-      setNotice("Finish signing in in your browser, then return to the launcher.");
+      setNotice(t("app.finishSignInBrowser"));
     } catch (error) {
       setNotice(message(error));
     }
@@ -601,7 +623,7 @@ export function App(): JSX.Element {
     setEntitlements({});
     setGameId(null);
     setView("library");
-    setNotice("Signed out.");
+    setNotice(t("app.signedOut"));
   }
 
   function continueAsGuest(): void {
@@ -731,13 +753,17 @@ export function App(): JSX.Element {
     for (const entry of updates) {
       if (entry.desktop) enqueueInstall(entry.desktop);
     }
-    setNotice(`Queued ${updates.length} update${updates.length === 1 ? "" : "s"}.`);
+    setNotice(
+      updates.length === 1
+        ? t("app.queuedUpdatesOne")
+        : t("app.queuedUpdatesMany", { count: updates.length }),
+    );
   }
 
   function enqueueInstall(product: Product, channel = installedChannel(product), resume = false): void {
     const release = releaseFor(product, channel);
     if (!release || !artifactFor(product, channel)?.sha256) {
-      setNotice("No verified installer is published for this platform yet.");
+      setNotice(t("app.noVerifiedInstaller"));
       return;
     }
     const current = installed[product.id]?.version;
@@ -755,7 +781,7 @@ export function App(): JSX.Element {
     if (channel === "full" && macBrowserDownload(product) && product.browserDownloadUrl) {
       try {
         await openExternal(product.browserDownloadUrl);
-        setNotice(`Your ${product.title} download is on your account page.`);
+        setNotice(t("app.downloadOnAccountPage", { title: product.title }));
       } catch (error) {
         setNotice(message(error));
       }
@@ -765,7 +791,7 @@ export function App(): JSX.Element {
       if (!artifact) return;
       try {
         await openExternal(artifact.url);
-        setNotice(`Download for ${product.title} opened in your browser. Run the setup, then reopen the launcher.`);
+        setNotice(t("app.downloadOpenedInBrowser", { title: product.title }));
       } catch (error) {
         setNotice(message(error));
       }
@@ -787,7 +813,7 @@ export function App(): JSX.Element {
       setDownloads((previous) =>
         previous.map((item) =>
           item.id === startId
-            ? { ...item, status: "failed", error: "This build is no longer available. Retry to get the latest build.", finishedAt: Date.now() }
+            ? { ...item, status: "failed", error: t("app.buildUnavailable"), finishedAt: Date.now() }
             : item,
         ),
       );
@@ -801,7 +827,7 @@ export function App(): JSX.Element {
       setDownloads((previous) =>
         previous.map((item) =>
           item.id === startId
-            ? { ...item, status: "failed", error: "Installing needs the desktop launcher.", finishedAt: Date.now() }
+            ? { ...item, status: "failed", error: t("app.installNeedsDesktop"), finishedAt: Date.now() }
             : item,
         ),
       );
@@ -828,8 +854,8 @@ export function App(): JSX.Element {
           );
           setNotice(
             platform === "macos"
-              ? `Saved the ${product.title} disk image to Downloads. Open it, drag the app into Applications, then right-click the app and choose Open the first time.`
-              : `Saved the ${product.title} package to Downloads.`,
+              ? t("app.savedMacDmg", { title: product.title })
+              : t("app.savedPackage", { title: product.title }),
           );
           return;
         }
@@ -846,18 +872,18 @@ export function App(): JSX.Element {
             item.id === startId ? { ...item, status: "done", finishedAt: Date.now() } : item,
           ),
         );
-        setNotice(`Installed ${product.title} ${result.version}.`);
+        setNotice(t("app.installedGame", { title: product.title, version: result.version }));
       })
       .catch((error: unknown) => {
         const text = message(error);
         if (text === "DOWNLOAD_PAUSED") {
           setDownloads((previous) => pauseDownloadState(previous, startId));
-          setNotice(`Paused ${product.title}.`);
+          setNotice(t("app.pausedGame", { title: product.title }));
           return;
         }
         if (text === "DOWNLOAD_CANCELLED") {
           setDownloads((previous) => previous.filter((item) => item.id !== startId));
-          setNotice(`Cancelled ${product.title}.`);
+          setNotice(t("app.cancelledGame", { title: product.title }));
           return;
         }
         setDownloads((previous) =>
@@ -877,7 +903,7 @@ export function App(): JSX.Element {
     const release = releaseFor(product);
     const artifact = release?.artifacts["linux-deb"];
     if (!release || !artifact?.sha256) {
-      setNotice("No verified package is published for this system yet.");
+      setNotice(t("app.noVerifiedPackage"));
       return;
     }
     try {
@@ -892,7 +918,7 @@ export function App(): JSX.Element {
         package: "deb",
         channel: installedChannel(product),
       });
-      setNotice(`Saved the ${product.title} package to Downloads.`);
+      setNotice(t("app.savedPackage", { title: product.title }));
     } catch (error) {
       setNotice(message(error));
     }
@@ -901,13 +927,13 @@ export function App(): JSX.Element {
   async function handleLaunch(product: Product): Promise<void> {
     if (product.registryApp) {
       if (!isDesktop()) {
-        setNotice("Launching installed apps needs the desktop launcher.");
+        setNotice(t("app.launchAppsNeedsDesktop"));
         return;
       }
       setBusy(product.id);
       try {
         await launchDesktopApp(product.id, product.handoffClientId);
-        setNotice(`Launched ${product.title}.`);
+        setNotice(t("app.launchedGame", { title: product.title }));
       } catch (error) {
         setNotice(message(error));
       } finally {
@@ -917,17 +943,17 @@ export function App(): JSX.Element {
     }
     const executable = executableFor(product, platform);
     if (!executable) {
-      setNotice(`No ${platform} build is configured for ${product.title}.`);
+      setNotice(t("app.noPlatformBuild", { platform, title: product.title }));
       return;
     }
     if (!isDesktop()) {
-      setNotice("Launching installed games needs the desktop launcher. Use Play in browser in this preview.");
+      setNotice(t("app.launchGamesNeedsDesktop"));
       return;
     }
     setBusy(product.id);
     try {
       await launchProduct(product.id, executable, product.handoffClientId);
-      setNotice(`Launched ${product.title}.`);
+      setNotice(t("app.launchedGame", { title: product.title }));
     } catch (error) {
       setNotice(message(error));
     } finally {
@@ -962,7 +988,7 @@ export function App(): JSX.Element {
   }, []);
 
   function handleBuy(product: Product): void {
-    openUrl(product.storeUrl, "The store page opened in your browser. Refresh purchases when you are done.");
+    openUrl(product.storeUrl, t("app.storeOpenedInBrowser"));
   }
 
   async function runBackend(label: string, action: () => Promise<void>): Promise<void> {
@@ -1003,27 +1029,30 @@ export function App(): JSX.Element {
     const canLaunch =
       !!desktop && (desktop.registryApp === true || executableFor(desktop, platform) !== null);
     const live = catalog ? findLive(catalog, product.liveId) : null;
-    let action = gameAction({
-      ...stateInput,
-      installing: !!installing,
-      installFraction: fraction,
-      canLaunch,
-      priceText: live ? formatPrice(live.priceCents, live.currency) : null,
-    });
+    let action = gameAction(
+      {
+        ...stateInput,
+        installing: !!installing,
+        installFraction: fraction,
+        canLaunch,
+        priceText: live ? formatPrice(live.priceCents, live.currency) : null,
+      },
+      t,
+    );
     let actionDisabled = action.kind === "none";
     if (desktop && comingTonight(desktop) && !installing) {
       action = {
         kind: "none",
-        label: releaseChecked[desktop.id] ? "No Full build available" : "Checking...",
+        label: releaseChecked[desktop.id] ? t("app.noFullBuild") : t("app.checking"),
       };
       actionDisabled = true;
     } else if (desktop && macBrowserDownload(desktop) && action.kind === "install") {
-      action = { kind: "install", label: "Download for Mac" };
+      action = { kind: "install", label: t("app.downloadForMac") };
     } else if (desktop && platform === "macos" && action.kind === "install" && artifactFor(desktop)?.kind === "dmg") {
-      action = { kind: "install", label: "Download" };
+      action = { kind: "install", label: t("app.download") };
     }
     const debArtifact = desktop && platform === "linux" ? (releaseFor(desktop)?.artifacts["linux-deb"] ?? null) : null;
-    const extraDownload = debArtifact?.sha256 && debArtifact.kind === "deb" ? { label: "Download .deb" } : null;
+    const extraDownload = debArtifact?.sha256 && debArtifact.kind === "deb" ? { label: t("app.downloadDeb") } : null;
     const artifact = desktop ? artifactFor(desktop) : null;
     const detail = desktop ? details[desktop.id] : undefined;
     const sizeBytes =
@@ -1032,17 +1061,17 @@ export function App(): JSX.Element {
       (desktop?.installSizeMb ? desktop.installSizeMb * 1024 * 1024 : null);
     const lastPlayedAt = playtime[product.id]?.lastPlayedAt ?? detail?.lastPlayedAt;
     const lastPlayed = lastPlayedAt
-      ? new Date(lastPlayedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+      ? new Date(lastPlayedAt).toLocaleDateString(LANGUAGE_LOCALES[language], { month: "short", day: "numeric" })
       : "-";
     return {
       product,
       desktop,
       title: product.title,
       blurb: product.blurb,
-      state: gameState(stateInput),
+      state: gameState(stateInput, t),
       action,
       actionDisabled,
-      sizeText: desktop ? formatBytes(sizeBytes) : "Web",
+      sizeText: desktop ? formatBytes(sizeBytes) : t("common.web"),
       lastPlayed,
       playtime: playtime[product.id],
       running: Boolean(playtime[product.id]?.running || runningIds.includes(product.id) || (desktop && runningIds.includes(desktop.id))),
@@ -1068,13 +1097,20 @@ export function App(): JSX.Element {
       const artifact = artifactFor(product, channel);
       if (!release || !artifact?.sha256 || !installerSupported(artifact.kind, platform)) return [];
       const current = row.installedVersion === release.version;
-      const label = channel === "full" ? "Full" : "Preview";
+      const label = channel === "full" ? t("app.buildFull") : t("app.buildPreview");
       return [{
         channel,
         label,
         version: release.version,
         current,
-        action: artifact.kind === "dmg" || product.registryApp ? "Download" : current ? "Reinstall" : row.installedVersion ? "Switch" : "Install",
+        action:
+          artifact.kind === "dmg" || product.registryApp
+            ? t("app.download")
+            : current
+              ? t("app.buildReinstall")
+              : row.installedVersion
+                ? t("app.buildSwitch")
+                : t("app.buildInstall"),
       }];
     });
   }
@@ -1127,6 +1163,7 @@ export function App(): JSX.Element {
   const signedInAccountName = session?.username ?? null;
 
   return (
+    <LanguageProvider language={language} onLanguage={handleLanguage}>
     <div className="app">
       <TopBar
         view={view}
@@ -1161,8 +1198,8 @@ export function App(): JSX.Element {
       {updateInfo ? (
         <div className="update-bar" role="status">
           <span>
-            <strong>Lakeside {updateInfo.version} is available.</strong>{" "}
-            {updateInfo.notes || "A new launcher build is ready to install."}
+            <strong>{t("app.updateAvailable", { version: updateInfo.version })}</strong>{" "}
+            {updateInfo.notes || t("app.updateNotesFallback")}
           </span>
           <button
             type="button"
@@ -1172,9 +1209,9 @@ export function App(): JSX.Element {
           >
             {updating
               ? updateProgress === null
-                ? "Downloading..."
-                : `Installing ${Math.round(updateProgress * 100)}%`
-              : "Update and restart"}
+                ? t("app.updateDownloading")
+                : t("app.updateInstalling", { percent: Math.round(updateProgress * 100) })
+              : t("app.updateAndRestart")}
           </button>
           <button
             type="button"
@@ -1182,17 +1219,19 @@ export function App(): JSX.Element {
             onClick={() => setUpdateInfo(null)}
             disabled={updating}
           >
-            Later
+            {t("app.later")}
           </button>
         </div>
       ) : null}
 
       <main className={view === "home" && ready && !showSignIn ? "page flush" : "page"}>
         {!ready ? (
-          <div className="loading">Loading your library...</div>
+          <div className="loading">{t("app.loadingLibrary")}</div>
         ) : showSignIn ? (
           <SignInView
             freeGames={rows.filter((row) => row.product.entitlementIds.length === 0)}
+            language={language}
+            onLanguage={handleLanguage}
             onSignIn={(provider) => void handleSignIn(provider)}
             onGuest={continueAsGuest}
           />
@@ -1208,7 +1247,7 @@ export function App(): JSX.Element {
               Object.fromEntries(catalogProducts.map((product) => [product.id, product.companionOf ? (PRODUCTS_BY_ID.get(product.companionOf)?.title ?? product.title) : product.title])),
               5,
             )}
-            account={session ? accountSummary(session.username, catalog, serverEntitlements, freeText) : null}
+            account={session ? accountSummary(session.username, catalog, serverEntitlements, freeText, language) : null}
             libraryCount={rows.length}
             installedCount={installedCount}
             updatesCount={updatesCount}
@@ -1252,7 +1291,7 @@ export function App(): JSX.Element {
             onVerify={async () => {
               const desktop = selectedRow.desktop;
               if (!desktop) {
-                return { ok: false, status: "unsupported", checkedFiles: 0, totalBytes: 0, message: "Browser games do not need local verification." };
+                return { ok: false, status: "unsupported", checkedFiles: 0, totalBytes: 0, message: t("app.verifyBrowserUnsupported") };
               }
               return verifyProduct(desktop.id, executableFor(desktop, platform));
             }}
@@ -1264,13 +1303,13 @@ export function App(): JSX.Element {
             onOpenUrl={(url) => openUrl(url)}
             onOpenFolder={() =>
               selectedRow.desktop
-                ? void runBackend("Open folder", () => openInstallFolder(selectedRow.desktop!.id))
+                ? void runBackend(t("app.openFolder"), () => openInstallFolder(selectedRow.desktop!.id))
                 : undefined
             }
             buildOptions={buildOptions(selectedRow)}
             onRefreshBuilds={isDesktop() && selectedRow.desktop && selectedRow.owned ? () => {
               setBuildRefresh((refresh) => refresh + 1);
-              setNotice("Checking for new builds…");
+              setNotice(t("app.checkingBuilds"));
             } : undefined}
             changingBuild={activeDownloads(downloads).some((item) => item.id === selectedRow.desktop?.id)}
             onBuild={(channel) => {
@@ -1283,14 +1322,14 @@ export function App(): JSX.Element {
             onUninstall={() => {
               const desktop = selectedRow.desktop;
               if (!desktop) return;
-              void runBackend("Uninstall", async () => {
+              void runBackend(t("app.uninstall"), async () => {
                 await uninstallProduct(desktop.id);
                 setInstalled((previous) => {
                   const next = { ...previous };
                   delete next[desktop.id];
                   return next;
                 });
-                setNotice(`Uninstalled ${desktop.title}. Your saves were not touched.`);
+                setNotice(t("app.uninstalledGame", { title: desktop.title }));
               });
             }}
           />
@@ -1311,7 +1350,7 @@ export function App(): JSX.Element {
             entitlements={entitlements}
             freeIds={freeIds}
             freeText={freeText}
-            freeWeek={freeUntilText(freeAccess)}
+            freeWeek={freeUntilText(freeAccess, new Date(), language)}
             products={catalogProducts.filter((product) => !product.companionOf)}
             signedIn={session !== null}
             onBuy={handleBuy}
@@ -1323,7 +1362,7 @@ export function App(): JSX.Element {
             }}
             onRefresh={() =>
               void refreshEntitlements().then(
-                () => setNotice("Purchases refreshed."),
+                () => setNotice(t("app.purchasesRefreshed")),
                 (error: unknown) => setNotice(message(error)),
               )
             }
@@ -1346,7 +1385,7 @@ export function App(): JSX.Element {
               void updatePreferences({ ...preferences, bandwidthLimitBps: bps })
             }
             onOpenFolder={() => {
-              void runBackend("Open folder", () => openInstallFolder(null));
+              void runBackend(t("app.openFolder"), () => openInstallFolder(null));
             }}
             installRoot={installRoot}
             onSetInstallRoot={async (path) => {
@@ -1358,6 +1397,8 @@ export function App(): JSX.Element {
         ) : view === "settings" ? (
           <SettingsView
             preferences={preferences}
+            language={language}
+            onLanguage={handleLanguage}
             installRoot={installRoot}
             capabilities={capabilities}
             platform={platform}
@@ -1369,17 +1410,17 @@ export function App(): JSX.Element {
               return used;
             }}
             onOpenRootFolder={() => {
-              void runBackend("Open folder", () => openInstallFolder(null));
+              void runBackend(t("app.openFolder"), () => openInstallFolder(null));
             }}
             onCheckUpdate={() => {
               if (!isDesktop()) {
-                setNotice("Auto-update checks run in the desktop launcher.");
+                setNotice(t("app.autoUpdateDesktopOnly"));
                 return;
               }
               void checkForUpdate()
                 .then((info) => {
                   if (info) setUpdateInfo(info);
-                  else setNotice("Lakeside Launcher is up to date.");
+                  else setNotice(t("app.launcherUpToDate"));
                 })
                 .catch((error: unknown) => setNotice(message(error)));
             }}
@@ -1394,7 +1435,7 @@ export function App(): JSX.Element {
             onOpenUrl={(url) => openUrl(url)}
             onRefresh={() =>
               void refreshEntitlements().then(
-                () => setNotice("Purchases refreshed."),
+                () => setNotice(t("app.purchasesRefreshed")),
                 (error: unknown) => setNotice(message(error)),
               )
             }
@@ -1444,5 +1485,6 @@ export function App(): JSX.Element {
         }}
       />
     </div>
+    </LanguageProvider>
   );
 }

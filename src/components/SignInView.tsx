@@ -1,46 +1,72 @@
+import {
+  LANGUAGE_LABELS,
+  SUPPORTED_LANGUAGES,
+  useT,
+  type LauncherLanguage,
+} from "../i18n";
 import type { GameRow } from "../lib/rows";
 import type { SignInProvider } from "../lib/signin";
 import { Thumb } from "./Thumb";
 
 interface Props {
   freeGames: readonly GameRow[];
+  language: LauncherLanguage;
+  onLanguage: (language: LauncherLanguage) => void;
   onSignIn: (provider: SignInProvider) => void;
   onGuest: () => void;
 }
 
-export function SignInView({ freeGames, onSignIn, onGuest }: Props): JSX.Element {
+export function SignInView({ freeGames, language, onLanguage, onSignIn, onGuest }: Props): JSX.Element {
+  const t = useT();
   return (
     <section className="signin">
       <div>
-        <h1 className="big">Sign in</h1>
+        <div className="signin-head">
+          <h1 className="big">{t("signin.title")}</h1>
+          <label className="lang-compact">
+            <span className="sr-only">{t("common.language")}</span>
+            <select
+              className="lang-select sm"
+              value={language}
+              aria-label={t("common.language")}
+              onChange={(event) => onLanguage(event.target.value as LauncherLanguage)}
+            >
+              {SUPPORTED_LANGUAGES.map((code) => (
+                <option key={code} value={code}>
+                  {LANGUAGE_LABELS[code]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <div className="sub" style={{ margin: "3px 0 16px" }}>
-          Access your games, purchases, and memberships.
+          {t("signin.subtitle")}
         </div>
         <button type="button" className="btn p block" onClick={() => onSignIn("ahd")}>
-          Sign in with Lakeside Games
+          {t("signin.withLakeside")}
         </button>
         <div className="muted small" style={{ marginTop: 7 }}>
-          Use your A House Divided login. New here? Create an account on the sign-in page.
+          {t("signin.ahdHint")}
         </div>
-        <div className="divider">Other ways in</div>
+        <div className="divider">{t("signin.otherWays")}</div>
         <div className="grid1">
           <button type="button" className="btn s block" onClick={() => onSignIn("discord")}>
-            Discord
+            {t("signin.discord")}
           </button>
         </div>
         <div style={{ height: 14 }} />
         <button type="button" className="btn block" onClick={onGuest}>
-          Continue without signing in
+          {t("signin.continueGuest")}
         </button>
         <div className="muted small" style={{ marginTop: 7 }}>
-          Free games work without an account.
+          {t("signin.guestHint")}
         </div>
         <div className="note" style={{ marginTop: 18 }}>
-          <b>Payments by Stripe.</b> We never see your card. Every purchase has a 14 day refund.
+          <b>{t("signin.paymentsNoteTitle")}</b> {t("signin.paymentsNoteBody")}
         </div>
       </div>
       <div>
-        <h2 style={{ marginTop: 6 }}>Playable without an account</h2>
+        <h2 style={{ marginTop: 6 }}>{t("signin.playableTitle")}</h2>
         <table>
           <tbody>
             {freeGames.map((row) => (
@@ -59,7 +85,7 @@ export function SignInView({ freeGames, onSignIn, onGuest }: Props): JSX.Element
           </tbody>
         </table>
         <div className="muted small" style={{ marginTop: 9 }}>
-          Signing in adds your purchases and one login across every device.
+          {t("signin.playableHint")}
         </div>
       </div>
     </section>

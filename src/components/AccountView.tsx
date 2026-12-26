@@ -1,5 +1,6 @@
 import { CATALOG } from "../catalog";
 import type { Entitlements } from "../catalog";
+import { useT } from "../i18n";
 import type { Session } from "../platform/client";
 import type { SignInProvider } from "../lib/signin";
 import { tierDescription, tierPrice, type LiveCatalog } from "../lib/liveCatalog";
@@ -15,12 +16,6 @@ interface Props {
   onRefresh: () => void;
 }
 
-const PROVIDER_NAMES: Record<string, string> = {
-  ahd: "Lakeside Games",
-  discord: "Discord",
-  demo: "a local demo account",
-};
-
 export function AccountView({
   session,
   entitlements,
@@ -31,22 +26,29 @@ export function AccountView({
   onOpenUrl,
   onRefresh,
 }: Props): JSX.Element {
+  const t = useT();
+  const providerNames: Record<string, string> = {
+    ahd: "Lakeside Games",
+    discord: t("account.discord"),
+    demo: t("account.providerDemo"),
+  };
+
   if (!session) {
     return (
       <section>
         <div className="head">
-          <h1>Account</h1>
+          <h1>{t("account.title")}</h1>
         </div>
         <div className="panel" style={{ maxWidth: 420 }}>
-          <h3>You are not signed in</h3>
+          <h3>{t("account.signedOutTitle")}</h3>
           <div className="sub" style={{ marginBottom: 10 }}>
-            Sign in to load your purchases and supporter benefits.
+            {t("account.signedOutBody")}
           </div>
           <button type="button" className="btn p" onClick={() => onSignIn("ahd")}>
-            Sign in with Lakeside Games
+            {t("account.signInLakeside")}
           </button>{" "}
           <button type="button" className="btn" onClick={() => onSignIn("discord")}>
-            Discord
+            {t("account.discord")}
           </button>
         </div>
       </section>
@@ -61,19 +63,19 @@ export function AccountView({
       const live = catalog?.products.find((product) => product.id === id) ?? null;
       return { id, name: live?.name ?? game?.title ?? id, game: game?.title ?? null };
     });
-  const providerName = PROVIDER_NAMES[session.provider] ?? session.provider;
+  const providerName = providerNames[session.provider] ?? session.provider;
   const tiers = catalog?.subscriptions ?? [];
 
   return (
     <section>
       <div className="head">
-        <h1>Account</h1>
+        <h1>{t("account.title")}</h1>
         <div className="sp">
           <button type="button" className="btn sm" onClick={onRefresh}>
-            Refresh purchases
+            {t("account.refreshPurchases")}
           </button>
           <button type="button" className="btn sm" onClick={onSignOut}>
-            Sign out
+            {t("account.signOut")}
           </button>
         </div>
       </div>
@@ -86,13 +88,13 @@ export function AccountView({
             <div>
               <div className="name">{session.username}</div>
               <div className="muted">
-                Signed in with {providerName}
+                {t("account.signedInWith", { provider: providerName })}
                 {session.email ? `. ${session.email}` : ""}
               </div>
             </div>
           </div>
 
-          <h2>Sign-in methods</h2>
+          <h2>{t("account.signInMethods")}</h2>
           <table>
             <tbody>
               <tr>
@@ -100,31 +102,31 @@ export function AccountView({
                   <b>{providerName}</b>
                 </td>
                 <td>
-                  <span className="owned">Connected</span>
+                  <span className="owned">{t("account.connected")}</span>
                 </td>
-                <td className="r muted">This session</td>
+                <td className="r muted">{t("account.thisSession")}</td>
               </tr>
               <tr>
                 <td colSpan={2} className="wrap muted">
-                  Connect or disconnect other sign-in methods on your account page.
+                  {t("account.manageMethodsHint")}
                 </td>
                 <td className="r">
                   <button type="button" className="btn sm" onClick={() => onOpenUrl(accountUrl)}>
-                    Manage
+                    {t("common.manage")}
                   </button>
                 </td>
               </tr>
             </tbody>
           </table>
 
-          <h2>Purchases</h2>
+          <h2>{t("account.purchases")}</h2>
           {owned.length > 0 ? (
             <table>
               <thead>
                 <tr>
-                  <th>Item</th>
-                  <th>Game</th>
-                  <th className="r">Receipt</th>
+                  <th>{t("account.item")}</th>
+                  <th>{t("account.game")}</th>
+                  <th className="r">{t("account.receipt")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -134,7 +136,7 @@ export function AccountView({
                     <td className="muted">{item.game ?? ""}</td>
                     <td className="r">
                       <button type="button" className="btn sm" onClick={() => onOpenUrl(accountUrl)}>
-                        View
+                        {t("account.view")}
                       </button>
                     </td>
                   </tr>
@@ -142,7 +144,7 @@ export function AccountView({
               </tbody>
             </table>
           ) : (
-            <div className="empty">No purchases on this account yet.</div>
+            <div className="empty">{t("account.noPurchases")}</div>
           )}
         </div>
         <aside>
@@ -163,11 +165,11 @@ export function AccountView({
               className="btn sm"
               onClick={() => onOpenUrl("https://lakesidegames.net/account/subscription/manage")}
             >
-              Manage subscription
+              {t("account.manageSubscription")}
             </button>
           </div>
           <div className="note">
-            Cancel any time. Installed games keep working offline. Refunds within 14 days.
+            {t("account.subscriptionNote")}
           </div>
         </aside>
       </div>

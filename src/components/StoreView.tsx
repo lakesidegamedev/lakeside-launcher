@@ -1,4 +1,5 @@
 import { formatPrice, type Entitlements, type Product } from "../catalog";
+import { useT } from "../i18n";
 import {
   addOnRows,
   addonsFor,
@@ -52,7 +53,8 @@ export function StoreView({
   onOpenGame,
   onRefresh,
 }: Props): JSX.Element {
-  if (!catalog) return <div className="loading">Loading the store...</div>;
+  const t = useT();
+  if (!catalog) return <div className="loading">{t("store.loading")}</div>;
 
   const addonItems = products.flatMap((product) =>
     addOnRows(addonsFor(product, catalog), entitlements).map((row) => ({ product, row })),
@@ -62,7 +64,7 @@ export function StoreView({
   const addonFree = (product: Product): boolean => !product.staffOnly;
   const freePrice = (usual: string): JSX.Element => (
     <>
-      Free{" "}
+      {t("store.free")}{" "}
       <small className="muted">
         <s>{usual}</s>
       </small>
@@ -72,12 +74,12 @@ export function StoreView({
     owned && !(free && freeIds?.has(product.id) && product.entitlementIds.length > 0);
   const freeAction = (owned: boolean): JSX.Element =>
     owned ? (
-      <span className="owned">Owned</span>
+      <span className="owned">{t("store.owned")}</span>
     ) : signedIn ? (
-      <span className="tag">Free</span>
+      <span className="tag">{t("store.free")}</span>
     ) : (
       <button type="button" className="btn sm p" onClick={onSignIn}>
-        Sign in to play free
+        {t("store.signInToPlayFree")}
       </button>
     );
   const editions = products
@@ -88,54 +90,53 @@ export function StoreView({
     <section>
       <div className="trust">
         <span>
-          Sold by <b>Lakeside Games</b>
+          {t("store.trustSoldBy")} <b>Lakeside Games</b>
         </span>
         <span>
-          Card payments by <b>Stripe</b>
+          {t("store.trustPaymentsBy")} <b>Stripe</b>
         </span>
         <span>
-          <b>Refunds within 14 days, no questions asked</b>
+          <b>{t("store.trustRefunds")}</b>
         </span>
-        <span>Receipt by email</span>
-        <span>One Lakeside account for every game</span>
+        <span>{t("store.trustReceipt")}</span>
+        <span>{t("store.trustOneAccount")}</span>
       </div>
       <div className="head tight">
-        <h1>Store</h1>
+        <h1>{t("store.title")}</h1>
         <span className="muted">
           {free
-            ? `Every game is free to play right now${signedIn ? "" : " with a free Lakeside account"}.`
-            : "Buy once, keep it on your Lakeside account."}
+            ? (signedIn ? t("store.freeRightNowSignedIn") : t("store.freeRightNowSignedOut"))
+            : t("store.buyOnce")}
         </span>
         <div className="sp">
           {signedIn ? (
             <button type="button" className="btn sm" onClick={onRefresh}>
-              Refresh purchases
+              {t("store.refreshPurchases")}
             </button>
           ) : null}
         </div>
       </div>
       {!live ? (
         <div className="note" style={{ marginTop: 8 }}>
-          Could not reach the store just now. These are the last known prices; the store page shows the
-          current ones.
+          {t("store.offlineNote")}
         </div>
       ) : null}
 
       {freeText || freeWeek ? (
         <div className="note" style={{ marginBottom: 8 }}>
-          {freeText ?? freeWeek}: install and play every paid game, no purchase needed.
+          {t("store.freeBanner", { text: freeText ?? freeWeek ?? "" })}
           {!signedIn && onSignIn ? (
             <>
               {" "}
               <button type="button" className="btn sm p" onClick={onSignIn}>
-                Sign in to play free
+                {t("store.signInToPlayFree")}
               </button>
             </>
           ) : null}
         </div>
       ) : null}
 
-      <h2>Games</h2>
+      <h2>{t("store.games")}</h2>
       <div className="store-grid">
         {products.map((product) => {
           const owned = ownedLabel(product, entitlements);
@@ -157,9 +158,9 @@ export function StoreView({
                 {freeIds?.has(product.id) && freeText ? (
                   <span className="store-badge ok">{freeText}</span>
                 ) : owned === "owned" ? (
-                  <span className="store-badge ok">Owned</span>
+                  <span className="store-badge ok">{t("store.owned")}</span>
                 ) : owned === "free" ? (
-                  <span className="store-badge">Free</span>
+                  <span className="store-badge">{t("store.free")}</span>
                 ) : null}
               </button>
               <div className="store-card-body">
@@ -185,15 +186,15 @@ export function StoreView({
                   <div className="btnrow">
                     {owned === "buy" && free && !signedIn ? (
                       <button type="button" className="btn sm p" onClick={onSignIn}>
-                        Sign in to play free
+                        {t("store.signInToPlayFree")}
                       </button>
                     ) : owned === "buy" && !free ? (
                       <button type="button" className="btn sm p" onClick={() => onBuy(product)}>
-                        Buy
+                        {t("store.buy")}
                       </button>
                     ) : null}
                     <button type="button" className="btn sm" onClick={() => onOpenGame(product)}>
-                      Details
+                      {t("common.details")}
                     </button>
                   </div>
                 </div>
@@ -205,14 +206,14 @@ export function StoreView({
 
       {addonItems.length > 0 ? (
         <>
-          <h2>Add-ons</h2>
+          <h2>{t("store.addons")}</h2>
           <table>
             <thead>
               <tr>
-                <th>Item</th>
-                <th>Game</th>
-                <th>What you get</th>
-                <th className="r">Price</th>
+                <th>{t("store.colItem")}</th>
+                <th>{t("store.colGame")}</th>
+                <th>{t("store.colWhatYouGet")}</th>
+                <th className="r">{t("store.colPrice")}</th>
                 <th />
               </tr>
             </thead>
@@ -235,14 +236,14 @@ export function StoreView({
                     {free && addonFree(product) ? (
                       freeAction(bought(product, row.owned))
                     ) : row.owned ? (
-                      <span className="owned">Owned</span>
+                      <span className="owned">{t("store.owned")}</span>
                     ) : (
                       <button
                         type="button"
                         className={row.group ? "btn sm" : "btn sm p"}
                         onClick={() => onBuy(product)}
                       >
-                        {row.group ? "Choose" : "Buy"}
+                        {row.group ? t("store.choose") : t("store.buy")}
                       </button>
                     )}
                   </td>
@@ -259,8 +260,8 @@ export function StoreView({
                       {(() => {
                         const included = tiersIncluding(catalog, product.liveId).map((tier) => tier.name);
                         return included.length > 0
-                          ? `Yours to keep, or included with ${included.join(", ")}`
-                          : "Yours to keep";
+                          ? t("store.yoursOrIncluded", { tiers: included.join(", ") })
+                          : t("store.yoursToKeep");
                       })()}
                     </td>
                     <td className="r">
@@ -284,10 +285,10 @@ export function StoreView({
                           ),
                         )
                       ) : product.entitlementIds.some((id) => entitlements[id] === "owned") ? (
-                        <span className="owned">Owned</span>
+                        <span className="owned">{t("store.owned")}</span>
                       ) : (
                         <button type="button" className="btn sm p" onClick={() => onBuy(product)}>
-                          Buy
+                          {t("store.buy")}
                         </button>
                       )}
                     </td>
@@ -301,7 +302,7 @@ export function StoreView({
 
       {catalog.subscriptionsAvailable && catalog.subscriptions.length > 0 ? (
         <>
-          <h2>Support the studio</h2>
+          <h2>{t("store.supportStudio")}</h2>
           <div className="tier-grid">
             {catalog.subscriptions.map((tier, idx) => (
               <article
@@ -318,7 +319,7 @@ export function StoreView({
                   className={idx === 1 ? "btn p sm" : "btn sm"}
                   onClick={() => onOpenUrl("https://lakesidegames.net/account")}
                 >
-                  Subscribe
+                  {t("store.subscribe")}
                 </button>
               </article>
             ))}

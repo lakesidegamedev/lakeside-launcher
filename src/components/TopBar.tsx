@@ -1,4 +1,5 @@
 import markUrl from "../assets/lakeside-mark.svg";
+import { useT } from "../i18n";
 import type { GameRow } from "../lib/rows";
 
 export type View = "home" | "library" | "store" | "downloads" | "settings" | "account";
@@ -15,12 +16,15 @@ interface Props {
   onQuickPlay: (row: GameRow) => void;
 }
 
-const TABS: ReadonlyArray<{ id: Exclude<View, "account">; label: string }> = [
-  { id: "home", label: "Home" },
-  { id: "library", label: "Library" },
-  { id: "store", label: "Store" },
-  { id: "downloads", label: "Downloads" },
-  { id: "settings", label: "Settings" },
+const TABS: ReadonlyArray<{
+  id: Exclude<View, "account">;
+  labelKey: "nav.home" | "nav.library" | "nav.store" | "nav.downloads" | "nav.settings";
+}> = [
+  { id: "home", labelKey: "nav.home" },
+  { id: "library", labelKey: "nav.library" },
+  { id: "store", labelKey: "nav.store" },
+  { id: "downloads", labelKey: "nav.downloads" },
+  { id: "settings", labelKey: "nav.settings" },
 ];
 
 function TabIcon({ id }: { id: Exclude<View, "account"> }): JSX.Element {
@@ -75,6 +79,7 @@ export function TopBar({
   quickGames,
   onQuickPlay,
 }: Props): JSX.Element {
+  const t = useT();
   return (
     <header className="top">
       <div className="brand">
@@ -87,11 +92,11 @@ export function TopBar({
           <circle cx="11" cy="11" r="7" />
           <path d="M20 20l-4-4" />
         </svg>
-        <span>Quick jump</span>
+        <span>{t("nav.quickJump")}</span>
         <kbd>Ctrl K</kbd>
       </button>
 
-      <nav className="tabs" aria-label="Launcher">
+      <nav className="tabs" aria-label={t("nav.ariaLabel")}>
         {TABS.map((tab) => (
           <button
             key={tab.id}
@@ -102,7 +107,7 @@ export function TopBar({
           >
             <span className="tab-inner">
               <TabIcon id={tab.id} />
-              <span>{tab.label}</span>
+              <span>{t(tab.labelKey)}</span>
             </span>
             {tab.id === "downloads" && downloadCount > 0 ? (
               <span className="n">{downloadCount}</span>
@@ -113,24 +118,29 @@ export function TopBar({
 
       {quickGames.length > 0 ? (
         <div className="rail-section">
-          <div className="rail-label">Quick launch</div>
+          <div className="rail-label">{t("nav.quickLaunch")}</div>
           <div className="rail-games">
-            {quickGames.map((row) => (
-              <button
-                key={row.product.id}
-                type="button"
-                className="rail-game"
-                title={row.running ? `${row.title} (Running)` : `Quick launch ${row.title}`}
-                aria-label={row.running ? `${row.title} (Running)` : `Quick launch ${row.title}`}
-                onClick={() => onQuickPlay(row)}
-              >
-                <span
-                  className={row.running ? "rail-dot running" : "rail-dot"}
-                  style={{ background: row.running ? "var(--ok)" : row.product.accent }}
-                />
-                <span className="rail-title">{row.title}</span>
-              </button>
-            ))}
+            {quickGames.map((row) => {
+              const title = row.running
+                ? t("nav.runningTitle", { title: row.title })
+                : t("nav.quickLaunchTitle", { title: row.title });
+              return (
+                <button
+                  key={row.product.id}
+                  type="button"
+                  className="rail-game"
+                  title={title}
+                  aria-label={title}
+                  onClick={() => onQuickPlay(row)}
+                >
+                  <span
+                    className={row.running ? "rail-dot running" : "rail-dot"}
+                    style={{ background: row.running ? "var(--ok)" : row.product.accent }}
+                  />
+                  <span className="rail-title">{row.title}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       ) : null}
@@ -148,7 +158,7 @@ export function TopBar({
             <span className="acct-name">{accountName}</span>
           </>
         ) : (
-          "Sign in"
+          t("nav.signIn")
         )}
       </button>
     </header>

@@ -1,3 +1,4 @@
+import { useT } from "../i18n";
 import { activeDownloads, fractionOf, type DownloadItem } from "../lib/downloads";
 import { formatBytes, formatSpeed } from "../lib/format";
 import { formatBandwidthLimit } from "../lib/preferences";
@@ -19,6 +20,7 @@ export function StatusBar({
   onOpenSettings,
   onPauseResume,
 }: Props): JSX.Element {
+  const t = useT();
   const active = activeDownloads(items);
   const current =
     active.find((item) => item.status === "running") ??
@@ -29,7 +31,7 @@ export function StatusBar({
     runningTitles.length > 0 ? (
       <span className="status-running">
         <i className="pulse-dot" aria-hidden="true" />
-        Playing {runningTitles[0]}
+        {t("status.playing", { title: runningTitles[0] ?? "" })}
         {runningTitles.length > 1 ? ` +${runningTitles.length - 1}` : ""}
       </span>
     ) : null;
@@ -37,19 +39,19 @@ export function StatusBar({
   const capBadge =
     bandwidthLimitBps > 0 ? (
       <button type="button" className="textlink status-cap" onClick={onOpenSettings}>
-        Cap {formatBandwidthLimit(bandwidthLimitBps)}
+        {t("status.cap", { limit: formatBandwidthLimit(bandwidthLimitBps) })}
       </button>
     ) : null;
 
   if (!current) {
     return (
       <footer className="status">
-        <span>No downloads running</span>
+        <span>{t("status.idle")}</span>
         {runningBadge}
         <span className="sp" />
         {capBadge}
         <button type="button" className="textlink" onClick={onOpenDownloads}>
-          Downloads
+          {t("status.downloads")}
         </button>
       </footer>
     );
@@ -60,7 +62,13 @@ export function StatusBar({
   return (
     <footer className="status">
       <span>
-        <b>{paused ? "Paused" : current.status === "running" ? "Downloading" : "Waiting"}</b>{" "}
+        <b>
+          {paused
+            ? t("status.paused")
+            : current.status === "running"
+              ? t("status.downloading")
+              : t("status.waiting")}
+        </b>{" "}
         {current.title} {current.version}
       </span>
       <span className="bar" aria-hidden="true">
@@ -75,7 +83,7 @@ export function StatusBar({
           : `${Math.round(fraction * 100)}%`}
         {current.speed && !paused ? `, ${formatSpeed(current.speed)}` : ""}
       </span>
-      {waiting > 0 ? <span className="muted">{waiting} more waiting</span> : null}
+      {waiting > 0 ? <span className="muted">{t("status.moreWaiting", { count: waiting })}</span> : null}
       {runningBadge}
       <span className="sp" />
       {current.status === "running" || paused ? (
@@ -84,12 +92,12 @@ export function StatusBar({
           className="textlink"
           onClick={() => onPauseResume(current.id, paused)}
         >
-          {paused ? "Resume" : "Pause"}
+          {paused ? t("status.resume") : t("status.pause")}
         </button>
       ) : null}
       {capBadge}
       <button type="button" className="textlink" onClick={onOpenDownloads}>
-        Downloads
+        {t("status.downloads")}
       </button>
     </footer>
   );

@@ -2,6 +2,7 @@
 // recently, and the player state the carousel uses to decide what it may show.
 
 import type { PlayerState } from "../components/home/slides";
+import { LANGUAGE_LOCALES, translate, type LauncherLanguage } from "../i18n";
 import type { LiveCatalog, LiveTier } from "./liveCatalog";
 import { grantName } from "./liveCatalog";
 import type { GameRow } from "./rows";
@@ -141,12 +142,19 @@ function startOfDay(date: Date): number {
 }
 
 /** "today", "yesterday", "3 days ago", then "Nov 9". */
-export function lastPlayedText(playedAt: number, now: Date = new Date()): string {
+export function lastPlayedText(
+  playedAt: number,
+  now: Date = new Date(),
+  language: LauncherLanguage = "en",
+): string {
   const days = Math.round((startOfDay(now) - startOfDay(new Date(playedAt))) / 86_400_000);
-  if (days <= 0) return "today";
-  if (days === 1) return "yesterday";
-  if (days < 7) return `${days} days ago`;
-  return new Date(playedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  if (days <= 0) return translate(language, "home.lastPlayedToday");
+  if (days === 1) return translate(language, "home.lastPlayedYesterday");
+  if (days < 7) return translate(language, "home.lastPlayedDaysAgo", { count: days });
+  return new Date(playedAt).toLocaleDateString(LANGUAGE_LOCALES[language], {
+    month: "short",
+    day: "numeric",
+  });
 }
 
 export interface AccountSummary {
@@ -168,6 +176,7 @@ export function accountSummary(
   catalog: LiveCatalog | null,
   entitlements: Readonly<Record<string, string>>,
   freeText: string | null,
+  language: LauncherLanguage = "en",
 ): AccountSummary {
   const ownedIds = Object.entries(entitlements)
     .filter(([, state]) => state === "owned")
@@ -179,13 +188,20 @@ export function accountSummary(
   const access = covered
     .filter((tier) => tier.grants.length === widest)
     .map((tier) => tier.name)
-    .join(" or ");
+    .join(translate(language, "common.orSeparator"));
   const lines: string[] = [];
   if (catalog && ownedIds.length > 0) {
     const names = ownedIds.map((id) => grantName(id, catalog));
-    lines.push(names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", "));
+    lines.push(
+      names.length > 3
+        ? translate(language, "home.accountAndMore", {
+            items: names.slice(0, 3).join(", "),
+            count: names.length - 3,
+          })
+        : names.join(", "),
+    );
   } else {
-    lines.push("No purchases yet. Free games are in the Library.");
+    lines.push(translate(language, "home.accountNoPurchases"));
   }
   if (freeText) lines.push(freeText);
   return { name: username, access, lines };
