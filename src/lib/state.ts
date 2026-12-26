@@ -1,6 +1,10 @@
 // What a library row says about a game, and which action it offers. Pure, so
 // the labels can be tested without rendering anything.
 
+import { translate, type Translator } from "../i18n";
+
+const defaultT: Translator = (key, vars) => translate("en", key, vars);
+
 export type StateKind = "update" | "installed" | "web" | "not-installed" | "included" | "not-owned";
 
 export interface GameStateInput {
@@ -25,35 +29,35 @@ export interface GameState {
   tone: "ok" | "warn" | "plain" | "muted";
 }
 
-export function gameState(input: GameStateInput): GameState {
+export function gameState(input: GameStateInput, t: Translator = defaultT): GameState {
   const { installedVersion, latestVersion } = input;
   if (input.hasDesktop && input.owned && installedVersion) {
     if (input.updateAvailable) {
       return {
         kind: "update",
-        label: "Update available",
+        label: t("state.updateAvailable"),
         detail: latestVersion
-          ? `Installed ${installedVersion}, new ${latestVersion}`
-          : `Installed ${installedVersion}`,
+          ? t("state.installedAndNew", { installed: installedVersion, latest: latestVersion })
+          : t("state.installedVersion", { version: installedVersion }),
         tone: "warn",
       };
     }
     return {
       kind: "installed",
-      label: `Installed ${installedVersion}`,
-      detail: "Up to date",
+      label: t("state.installedVersion", { version: installedVersion }),
+      detail: t("state.upToDate"),
       tone: "ok",
     };
   }
   if (input.hasWeb) {
     return {
       kind: "web",
-      label: "Play in browser",
+      label: t("state.playInBrowser"),
       detail:
         input.hasDesktop && input.owned && input.canInstall
-          ? "Desktop app not installed"
+          ? t("state.desktopNotInstalled")
           : input.hasDesktop && !input.owned
-            ? "Desktop build not owned"
+            ? t("state.desktopNotOwned")
             : null,
       tone: "plain",
     };
@@ -61,12 +65,14 @@ export function gameState(input: GameStateInput): GameState {
   if (input.hasDesktop && input.owned) {
     return {
       kind: input.includedWith ? "included" : "not-installed",
-      label: input.includedWith ? `Included with ${input.includedWith}` : "Not installed",
-      detail: input.includedWith ? "Not installed" : latestVersion,
+      label: input.includedWith
+        ? t("state.includedWith", { tier: input.includedWith })
+        : t("state.notInstalled"),
+      detail: input.includedWith ? t("state.notInstalled") : latestVersion,
       tone: "muted",
     };
   }
-  return { kind: "not-owned", label: "Not owned", detail: null, tone: "muted" };
+  return { kind: "not-owned", label: t("state.notOwned"), detail: null, tone: "muted" };
 }
 
 export type ActionKind = "update" | "install" | "launch" | "web" | "buy" | "none";
@@ -86,25 +92,30 @@ export interface GameActionInput extends GameStateInput {
 }
 
 /** The single next thing a player would do with this game. */
-export function gameAction(input: GameActionInput): GameAction {
+export function gameAction(input: GameActionInput, t: Translator = defaultT): GameAction {
   if (input.installing) {
     return {
       kind: "none",
       label:
         input.installFraction === null
-          ? "Installing..."
-          : `Installing ${Math.round(input.installFraction * 100)}%`,
+          ? t("action.installing")
+          : t("action.installingPercent", { percent: Math.round(input.installFraction * 100) }),
     };
   }
   if (input.hasDesktop && input.owned) {
     if (input.installedVersion) {
-      if (input.updateAvailable && input.canInstall) return { kind: "update", label: "Update" };
-      if (input.canLaunch) return { kind: "launch", label: "Play" };
+      if (input.updateAvailable && input.canInstall) return { kind: "update", label: t("action.update") };
+      if (input.canLaunch) return { kind: "launch", label: t("action.play") };
     } else if (input.canInstall) {
-      return { kind: "install", label: "Install" };
+      return { kind: "install", label: t("action.install") };
     }
   }
-  if (input.hasWeb) return { kind: "web", label: input.hasDesktop ? "Play in browser" : "Play" };
-  if (input.priceText) return { kind: "buy", label: `Buy ${input.priceText}` };
-  return { kind: "none", label: "Unavailable" };
+  if (input.hasWeb) {
+    return {
+      kind: "web",
+      label: input.hasDesktop ? t("action.playInBrowser") : t("action.play"),
+    };
+  }
+  if (input.priceText) return { kind: "buy", label: t("action.buyPrice", { price: input.priceText }) };
+  return { kind: "none", label: t("action.unavailable") };
 }

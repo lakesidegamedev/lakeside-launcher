@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useT } from "../i18n";
 import { activeDownloads, etaSeconds, fractionOf, type DownloadItem } from "../lib/downloads";
 import { formatBytes, formatDay, formatEta, formatSpeed } from "../lib/format";
 import { BANDWIDTH_OPTIONS, formatBandwidthLimit } from "../lib/preferences";
@@ -21,10 +22,10 @@ interface Props {
   onSetInstallRoot: (path: string | null) => Promise<string>;
 }
 
-const VERB: Record<DownloadItem["kind"], string> = {
-  install: "Install",
-  update: "Update",
-  reinstall: "Reinstall",
+const VERB_KEY: Record<DownloadItem["kind"], "downloads.kindInstall" | "downloads.kindUpdate" | "downloads.kindReinstall"> = {
+  install: "downloads.kindInstall",
+  update: "downloads.kindUpdate",
+  reinstall: "downloads.kindReinstall",
 };
 
 function Sparkline({ samples }: { samples: readonly number[] }): JSX.Element {
@@ -49,8 +50,9 @@ function Sparkline({ samples }: { samples: readonly number[] }): JSX.Element {
 }
 
 function ItemCell({ item }: { item: DownloadItem }): JSX.Element {
-  const verb = VERB[item.kind];
-  const channel = item.channel === "preview" ? "Preview" : null;
+  const t = useT();
+  const verb = t(VERB_KEY[item.kind]);
+  const channel = item.channel === "preview" ? t("downloads.preview") : null;
   return (
     <>
       <b>{item.title}</b>
@@ -78,6 +80,7 @@ export function DownloadsView({
   onOpenFolder,
   onSetInstallRoot,
 }: Props): JSX.Element {
+  const t = useT();
   const [draft, setDraft] = useState("");
   const [rootMessage, setRootMessage] = useState<string | null>(null);
   const active = activeDownloads(items);
@@ -87,13 +90,14 @@ export function DownloadsView({
   const folder = capabilities.has("open_install_folder");
   const canChangeRoot = capabilities.has("set_install_root");
   const totalStorage = storage.reduce((sum, entry) => sum + entry.bytes, 0);
+  const capText = bandwidthLimitBps > 0 ? formatBandwidthLimit(bandwidthLimitBps) : t("downloads.unlimited");
 
   const applyRoot = async (next: string | null) => {
     setRootMessage(null);
     try {
       const updated = await onSetInstallRoot(next);
       setDraft("");
-      setRootMessage(`New installs go to ${updated}.`);
+      setRootMessage(t("downloads.newRootSet", { path: updated }));
     } catch (error) {
       setRootMessage(error instanceof Error ? error.message : String(error));
     }
@@ -102,9 +106,9 @@ export function DownloadsView({
   return (
     <section>
       <div className="head">
-        <h1>Downloads</h1>
+        <h1>{t("downloads.title")}</h1>
         <span className="muted">
-          {active.length > 0 ? `${active.length} active` : "Queue idle"} · Cap {formatBandwidthLimit(bandwidthLimitBps)}
+          {active.length > 0 ? t("downloads.activeCount", { count: active.length }) : t("downloads.queueIdle")} · {t("downloads.cap", { limit: capText })}
         </span>
       </div>
 
@@ -113,35 +117,38 @@ export function DownloadsView({
           <div className="dh-head">
             <div>
               <span className={running.status === "paused" ? "state warn" : "state ok"}>
-                {running.status === "paused" ? "Paused" : "Downloading"}
+                {running.status === "paused" ? t("downloads.paused") : t("downloads.downloading")}
               </span>
               <h2>
                 {running.title}{" "}
                 <span className="muted">{running.version}</span>
-                {running.channel === "preview" ? <span className="tag">Preview</span> : null}
+                {running.channel === "preview" ? <span className="tag">{t("downloads.preview")}</span> : null}
               </h2>
               <p className="muted">
                 {running.total
-                  ? `${formatBytes(running.downloaded)} of ${formatBytes(running.total)}`
+                  ? t("downloads.progressOf", {
+                      downloaded: formatBytes(running.downloaded),
+                      total: formatBytes(running.total),
+                    })
                   : formatBytes(running.downloaded)}
                 {running.status === "running" && running.speed ? ` · ${formatSpeed(running.speed)}` : ""}
                 {running.status === "running" && etaSeconds(running) !== null
-                  ? ` · ${formatEta(etaSeconds(running))} left`
+                  ? ` · ${t("downloads.remainingLeft", { eta: formatEta(etaSeconds(running)) })}`
                   : ""}
               </p>
             </div>
             <div className="dh-actions">
               {running.status === "paused" ? (
                 <button type="button" className="btn p sm" onClick={() => onResumePaused(running.id)}>
-                  Resume
+                  {t("downloads.resume")}
                 </button>
               ) : (
                 <button type="button" className="btn sm" onClick={() => onPauseActive(running.id)}>
-                  Pause
+                  {t("downloads.pause")}
                 </button>
               )}
               <button type="button" className="btn sm danger" onClick={() => onCancelQueued(running.id)}>
-                Cancel
+                {t("downloads.cancel")}
               </button>
             </div>
           </div>
@@ -154,18 +161,18 @@ export function DownloadsView({
           <Sparkline samples={running.speedHistory ?? []} />
         </div>
       ) : (
-        <div className="empty">No downloads running. Installs and updates you start show up here.</div>
+        <div className="empty">{t("downloads.empty")}</div>
       )}
 
       {queued.length > 0 ? (
         <>
-          <h2>Up next</h2>
+          <h2>{t("downloads.upNext")}</h2>
           <table>
             <thead>
               <tr>
-                <th>Game</th>
-                <th>Progress</th>
-                <th className="r">Controls</th>
+                <th>{t("downloads.colGame")}</th>
+                <th>{t("downloads.colProgress")}</th>
+                <th className="r">{t("downloads.colControls")}</th>
               </tr>
             </thead>
             <tbody>
@@ -176,21 +183,21 @@ export function DownloadsView({
                   </td>
                   <td>
                     <span className="muted">
-                      {item.status === "paused" ? "Paused" : "Waiting for the current download"}
+                      {item.status === "paused" ? t("downloads.paused") : t("downloads.waitingCurrent")}
                     </span>
                   </td>
                   <td className="r">
                     {item.status === "paused" ? (
                       <button type="button" className="btn sm p" onClick={() => onResumePaused(item.id)}>
-                        Resume
+                        {t("downloads.resume")}
                       </button>
                     ) : idx > 0 ? (
                       <button type="button" className="btn sm" onClick={() => onMoveUp(item.id)}>
-                        Move up
+                        {t("downloads.moveUp")}
                       </button>
                     ) : null}{" "}
                     <button type="button" className="btn sm" onClick={() => onCancelQueued(item.id)}>
-                      Cancel
+                      {t("downloads.cancel")}
                     </button>
                   </td>
                 </tr>
@@ -202,22 +209,24 @@ export function DownloadsView({
 
       {finished.length > 0 ? (
         <>
-          <h2>Finished</h2>
+          <h2>{t("downloads.finished")}</h2>
           <table>
             <tbody>
               {finished.map((item) => (
                 <tr key={item.id}>
                   <td>
                     {item.title}
-                    {item.channel === "preview" ? " · Preview" : ""} {item.version}
+                    {item.channel === "preview" ? t("downloads.previewSuffix") : ""} {item.version}
                   </td>
                   <td className={item.status === "failed" ? "warnText" : "muted"}>
-                    {item.status === "done" ? "Installed, files checked" : item.error ?? "Failed"}
+                    {item.status === "done"
+                      ? t("downloads.installedChecked")
+                      : (item.error ?? t("downloads.failed"))}
                   </td>
                   <td className="r muted">
                     {item.status === "failed" ? (
                       <button type="button" className="btn sm" onClick={() => onRetry(item.id)}>
-                        Try again
+                        {t("downloads.tryAgain")}
                       </button>
                     ) : (
                       formatDay(item.finishedAt)
@@ -232,10 +241,9 @@ export function DownloadsView({
 
       <div className="two even" style={{ marginTop: 18 }}>
         <div className="panel">
-          <h3>Where files go</h3>
+          <h3>{t("downloads.whereFilesGo")}</h3>
           <div className="sub" style={{ marginBottom: 9 }}>
-            Each game gets its own folder here. Downloads are checked against the published SHA-256 checksum
-            before anything runs.
+            {t("downloads.whereFilesGoBodySha")}
           </div>
           {installRoot ? (
             <div className="path" style={{ marginBottom: 9 }}>
@@ -247,8 +255,8 @@ export function DownloadsView({
               <input
                 type="text"
                 value={draft}
-                placeholder="New install folder (full path)"
-                aria-label="New install folder"
+                placeholder={t("downloads.newFolderPlaceholder")}
+                aria-label={t("downloads.newFolderLabel")}
                 onChange={(event) => setDraft(event.target.value)}
                 style={{ flex: 1, minWidth: 0 }}
               />
@@ -258,10 +266,10 @@ export function DownloadsView({
                 disabled={draft.trim().length === 0}
                 onClick={() => void applyRoot(draft.trim())}
               >
-                Use this folder
+                {t("downloads.useThisFolder")}
               </button>
               <button type="button" className="btn sm" onClick={() => void applyRoot(null)}>
-                Default
+                {t("downloads.defaultFolder")}
               </button>
             </div>
           ) : null}
@@ -275,16 +283,16 @@ export function DownloadsView({
               type="button"
               className="btn sm"
               disabled={!folder}
-              title={folder ? undefined : "Not available in this version of the launcher"}
+              title={folder ? undefined : t("downloads.unavailableInLauncher")}
               onClick={onOpenFolder}
             >
-              Open folder
+              {t("downloads.openFolder")}
             </button>
           </div>
         </div>
 
         <div className="panel">
-          <h3>Speed limit &amp; storage</h3>
+          <h3>{t("downloads.speedLimitAndStorage")}</h3>
           <div className="pill-row" style={{ marginBottom: 14 }}>
             {BANDWIDTH_OPTIONS.map((opt) => (
               <button
@@ -294,16 +302,20 @@ export function DownloadsView({
                 aria-pressed={bandwidthLimitBps === opt.bps}
                 onClick={() => onBandwidthChange(opt.bps)}
               >
-                {opt.label}
+                {opt.bps === 0 ? t("downloads.unlimited") : opt.label}
               </button>
             ))}
           </div>
           {storage.length > 0 && totalStorage > 0 ? (
             <>
               <div className="sub" style={{ marginBottom: 6 }}>
-                Used by Lakeside games: <b>{formatBytes(totalStorage)}</b>
+                {t("downloads.usedByGames")} <b>{formatBytes(totalStorage)}</b>
               </div>
-              <div className="storage-bar" role="img" aria-label={`Total game storage ${formatBytes(totalStorage)}`}>
+              <div
+                className="storage-bar"
+                role="img"
+                aria-label={t("downloads.totalStorageAria", { size: formatBytes(totalStorage) })}
+              >
                 {storage.map((entry) => {
                   const product = PRODUCTS_BY_ID.get(entry.productId);
                   const pct = Math.max(4, (entry.bytes / totalStorage) * 100);
@@ -331,7 +343,7 @@ export function DownloadsView({
             </>
           ) : (
             <div className="sub muted">
-              Downloads run one at a time and support pause, resume, queue reordering, and full checksum checks.
+              {t("downloads.emptyStorageBody")}
             </div>
           )}
         </div>

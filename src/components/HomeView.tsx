@@ -1,6 +1,7 @@
 import { HomeShowcase } from "./home/HomeShowcase";
 import { KEY_ART } from "./home/keyart";
 import type { ActionType, HomeFeed, PlayerState } from "./home/slides";
+import { LANGUAGE_LOCALES, useLanguage, useT, type Translator } from "../i18n";
 import type { FreeAccess } from "../lib/freeAccess";
 import { gameKeyForRow, lastPlayedText, type AccountSummary, type ContinueEntry, type RecentUpdate } from "../lib/home";
 import type { GameRow } from "../lib/rows";
@@ -27,15 +28,15 @@ interface Props {
   onAccount: () => void;
 }
 
-function shortDate(iso: string | null): string {
+function shortDate(iso: string | null, locale: string): string {
   if (!iso) return "";
   const time = Date.parse(iso);
-  return Number.isNaN(time) ? "" : new Date(time).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return Number.isNaN(time) ? "" : new Date(time).toLocaleDateString(locale, { month: "short", day: "numeric" });
 }
 
-function totalPlaytimeLabel(ms: number): string {
-  if (ms <= 0) return "0 min";
-  return playtimeText({ milliseconds: ms, lastPlayedAt: 0, running: false });
+function totalPlaytimeLabel(ms: number, t: Translator): string {
+  if (ms <= 0) return t("activity.minutes", { count: 0 });
+  return playtimeText({ milliseconds: ms, lastPlayedAt: 0, running: false }, t);
 }
 
 const accent = (game: string | null): string => (game ? `${game}c` : "lkc");
@@ -60,45 +61,54 @@ export function HomeView({
   onLibrary,
   onAccount,
 }: Props): JSX.Element {
+  const t = useT();
+  const { language } = useLanguage();
+  const locale = LANGUAGE_LOCALES[language];
   return (
     <section className="home">
       <HomeShowcase feed={feed} player={player} freeAccess={freeAccess} onAction={onSlideAction} />
 
       <div className="below">
-        <div className="studio-snapshot" aria-label="Studio summary">
+        <div className="studio-snapshot" aria-label={t("home.studioSummaryAria")}>
           <div className="snap-card">
-            <small>Installed</small>
+            <small>{t("home.statInstalled")}</small>
             <strong>{installedCount}</strong>
-            <span>of {libraryCount} games</span>
+            <span>{t("home.statOfGames", { count: libraryCount })}</span>
           </div>
           <div className="snap-card">
-            <small>Total playtime</small>
-            <strong>{totalPlaytimeLabel(totalPlaytimeMs)}</strong>
-            <span>tracked on this device</span>
+            <small>{t("home.statTotalPlaytime")}</small>
+            <strong>{totalPlaytimeLabel(totalPlaytimeMs, t)}</strong>
+            <span>{t("home.statTrackedDevice")}</span>
           </div>
           <div className="snap-card">
-            <small>Favorites</small>
+            <small>{t("home.statFavorites")}</small>
             <strong>{favoritesCount}</strong>
-            <span>pinned for quick launch</span>
+            <span>{t("home.statPinned")}</span>
           </div>
           <div className={updatesCount > 0 ? "snap-card warn" : "snap-card ok"}>
-            <small>Updates</small>
-            <strong>{updatesCount > 0 ? `${updatesCount} ready` : "All current"}</strong>
+            <small>{t("home.statUpdates")}</small>
+            <strong>
+              {updatesCount > 0
+                ? t("home.statUpdatesReady", { count: updatesCount })
+                : t("home.statAllCurrent")}
+            </strong>
             {updatesCount > 0 ? (
               <button type="button" className="btn p sm" onClick={onUpdateAll}>
-                Update all
+                {t("home.statUpdateAll")}
               </button>
             ) : (
-              <span>every game up to date</span>
+              <span>{t("home.statUpToDate")}</span>
             )}
           </div>
         </div>
 
         <div>
           <h2>
-            Jump back in
+            {t("home.jumpBackIn")}
             <button type="button" onClick={onLibrary}>
-              {libraryCount === 1 ? "1 game in Library" : `All ${libraryCount} games in Library`}
+              {libraryCount === 1
+                ? t("home.oneGameInLibrary")
+                : t("home.allGamesInLibrary", { count: libraryCount })}
             </button>
           </h2>
           {continueList.length > 0 ? (
@@ -115,34 +125,36 @@ export function HomeView({
                     <button type="button" className="jopen" onClick={() => onOpenGame(row.product.id)}>
                       <span className="jtitle-row">
                         <b>{row.title}</b>
-                        {row.running ? <span className="live-pill"><i className="pulse-dot" />Running</span> : null}
+                        {row.running ? <span className="live-pill"><i className="pulse-dot" />{t("home.running")}</span> : null}
                       </span>
                       <small>
                         {playedAt ? (
                           <>
-                            Last played <em>{lastPlayedText(playedAt)}</em>
+                            {t("home.lastPlayed")} <em>{lastPlayedText(playedAt, new Date(), language)}</em>
                           </>
                         ) : (
-                          "Not played yet"
+                          t("home.notPlayedYet")
                         )}
-                        {row.playtime ? ` · ${playtimeText(row.playtime)}` : ""}
+                        {row.playtime ? ` · ${playtimeText(row.playtime, t)}` : ""}
                       </small>
                       <small>
                         {row.updateAvailable && row.latestVersion ? (
-                          <span className="upd">{row.latestVersion} ready</span>
+                          <span className="upd">{t("home.versionReady", { version: row.latestVersion })}</span>
                         ) : (
-                          row.installedVersion ? `Installed ${row.installedVersion}` : "Web game"
+                          row.installedVersion
+                            ? t("home.installedVersion", { version: row.installedVersion })
+                            : t("home.webGame")
                         )}
                       </small>
                     </button>
                     <div className="jact">
                       {row.updateAvailable ? (
                         <button type="button" className="btn p sm" onClick={() => onUpdate(row)}>
-                          Update
+                          {t("home.update")}
                         </button>
                       ) : (
                         <button type="button" className="btn p sm" onClick={() => onPlay(row)}>
-                          Play
+                          {t("home.play")}
                         </button>
                       )}
                     </div>
@@ -151,13 +163,13 @@ export function HomeView({
               })}
             </div>
           ) : (
-            <p className="none">Nothing installed yet. Pick a game from the Library or the Store.</p>
+            <p className="none">{t("home.nothingInstalled")}</p>
           )}
         </div>
 
         <div className="cols2">
           <div>
-            <h2>What changed</h2>
+            <h2>{t("home.whatChanged")}</h2>
             {recent.length > 0 ? (
               <div className="feed-cards">
                 {recent.map((entry) => {
@@ -175,7 +187,7 @@ export function HomeView({
                           {entry.title}
                         </span>
                         <span className="tag">{entry.version.replace(/^v/i, "").replace(/\.0$/, "")}</span>
-                        <span className="d">{shortDate(entry.publishedAt)}</span>
+                        <span className="d">{shortDate(entry.publishedAt, locale)}</span>
                       </span>
                       <span className="feed-summary">{entry.summary}</span>
                     </button>
@@ -183,16 +195,16 @@ export function HomeView({
                 })}
               </div>
             ) : (
-              <p className="none">Release notes appear here once your games have published some.</p>
+              <p className="none">{t("home.noReleaseNotes")}</p>
             )}
           </div>
 
           {account ? (
             <div>
               <h2>
-                Your account
+                {t("home.yourAccount")}
                 <button type="button" onClick={onAccount}>
-                  Manage
+                  {t("common.manage")}
                 </button>
               </h2>
               <div className="acc">
@@ -202,7 +214,11 @@ export function HomeView({
                   </span>
                   <div>
                     <b>{account.name}</b>
-                    <small>{account.access ? `Access matches ${account.access}` : "No supporter tier on this account"}</small>
+                    <small>
+                      {account.access
+                        ? t("home.accessMatches", { access: account.access })
+                        : t("home.noSupporterTier")}
+                    </small>
                   </div>
                 </div>
                 <ul>

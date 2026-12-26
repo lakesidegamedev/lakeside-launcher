@@ -1,5 +1,11 @@
 import { useState } from "react";
 import {
+  LANGUAGE_LABELS,
+  SUPPORTED_LANGUAGES,
+  useT,
+  type LauncherLanguage,
+} from "../i18n";
+import {
   BANDWIDTH_OPTIONS,
   THEME_OPTIONS,
   formatBandwidthLimit,
@@ -10,6 +16,8 @@ import type { Capability } from "../lib/tauri";
 
 interface Props {
   preferences: LauncherPreferences;
+  language: LauncherLanguage;
+  onLanguage: (language: LauncherLanguage) => void;
   installRoot: string | null;
   capabilities: ReadonlySet<Capability>;
   platform: string;
@@ -20,8 +28,16 @@ interface Props {
   onCheckUpdate: () => void;
 }
 
+const THEME_LABEL_KEYS: Record<ThemeId, { name: "settings.themeMidnightName" | "settings.themeObsidianName" | "settings.themeDaybreakName"; desc: "settings.themeMidnightDesc" | "settings.themeObsidianDesc" | "settings.themeDaybreakDesc" }> = {
+  midnight: { name: "settings.themeMidnightName", desc: "settings.themeMidnightDesc" },
+  obsidian: { name: "settings.themeObsidianName", desc: "settings.themeObsidianDesc" },
+  daybreak: { name: "settings.themeDaybreakName", desc: "settings.themeDaybreakDesc" },
+};
+
 export function SettingsView({
   preferences,
+  language,
+  onLanguage,
   installRoot,
   capabilities,
   platform,
@@ -31,17 +47,23 @@ export function SettingsView({
   onOpenRootFolder,
   onCheckUpdate,
 }: Props): JSX.Element {
+  const t = useT();
   const [draftRoot, setDraftRoot] = useState("");
   const [rootStatus, setRootStatus] = useState<string | null>(null);
   const canChangeRoot = capabilities.has("set_install_root");
   const canOpenFolder = capabilities.has("open_install_folder");
+
+  const capText =
+    preferences.bandwidthLimitBps > 0
+      ? formatBandwidthLimit(preferences.bandwidthLimitBps)
+      : t("downloads.unlimited");
 
   const applyRoot = async (next: string | null) => {
     setRootStatus(null);
     try {
       const updated = await onSetInstallRoot(next);
       setDraftRoot("");
-      setRootStatus(`New installs now go to ${updated}.`);
+      setRootStatus(t("settings.newRootSet", { path: updated }));
     } catch (error) {
       setRootStatus(error instanceof Error ? error.message : String(error));
     }
@@ -50,17 +72,40 @@ export function SettingsView({
   return (
     <section className="settings-page">
       <div className="head">
-        <h1>Settings</h1>
-        <span className="muted">Appearance, downloads, launch defaults, and diagnostics.</span>
+        <h1>{t("settings.title")}</h1>
+        <span className="muted">{t("settings.subtitle")}</span>
       </div>
 
       <div className="settings-grid">
         <div className="panel settings-card span-2">
-          <h3>Appearance</h3>
-          <p className="sub">Choose a visual theme for the launcher. Changes apply immediately.</p>
+          <h3>{t("settings.languageTitle")}</h3>
+          <div className="lang-row">
+            <label htmlFor="settings-language-select" className="sub">
+              {t("settings.languageHint")}
+            </label>
+            <select
+              id="settings-language-select"
+              className="lang-select"
+              aria-label={t("common.language")}
+              value={language}
+              onChange={(event) => onLanguage(event.target.value as LauncherLanguage)}
+            >
+              {SUPPORTED_LANGUAGES.map((code) => (
+                <option key={code} value={code}>
+                  {LANGUAGE_LABELS[code]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="panel settings-card span-2">
+          <h3>{t("settings.appearance")}</h3>
+          <p className="sub">{t("settings.appearanceHint")}</p>
           <div className="theme-grid">
             {THEME_OPTIONS.map((option) => {
               const active = preferences.theme === option.id;
+              const keys = THEME_LABEL_KEYS[option.id];
               return (
                 <button
                   key={option.id}
@@ -73,16 +118,16 @@ export function SettingsView({
                     <span />
                     <i />
                   </div>
-                  <b>{option.name}</b>
-                  <small>{option.description}</small>
+                  <b>{t(keys.name)}</b>
+                  <small>{t(keys.desc)}</small>
                 </button>
               );
             })}
           </div>
           <label className="setting-toggle">
             <div>
-              <b>Reduce motion</b>
-              <small>Disables ambient transitions, hover lifts, and hero image drift.</small>
+              <b>{t("settings.reduceMotion")}</b>
+              <small>{t("settings.reduceMotionHint")}</small>
             </div>
             <input
               type="checkbox"
@@ -95,10 +140,9 @@ export function SettingsView({
         </div>
 
         <div className="panel settings-card">
-          <h3>Downloads &amp; bandwidth</h3>
+          <h3>{t("settings.downloadsBandwidth")}</h3>
           <p className="sub">
-            Limit download speed while playing online. Current cap:{" "}
-            <b>{formatBandwidthLimit(preferences.bandwidthLimitBps)}</b>.
+            {t("settings.bandwidthHint", { cap: capText })}
           </p>
           <div className="pill-row">
             {BANDWIDTH_OPTIONS.map((opt) => (
@@ -111,21 +155,21 @@ export function SettingsView({
                   onUpdatePreferences({ ...preferences, bandwidthLimitBps: opt.bps })
                 }
               >
-                {opt.label}
+                {opt.bps === 0 ? t("downloads.unlimited") : opt.label}
               </button>
             ))}
           </div>
           <div className="sub muted" style={{ marginTop: 12 }}>
-            Downloads support pausing, resuming via HTTP Range requests, and full SHA-256 verification before any installer runs.
+            {t("settings.downloadsFeatures")}
           </div>
         </div>
 
         <div className="panel settings-card">
-          <h3>Game launch behavior</h3>
+          <h3>{t("settings.launchBehavior")}</h3>
           <label className="setting-toggle">
             <div>
-              <b>Minimize launcher after launching a game</b>
-              <small>Keeps focus on the game window while playtime tracking continues.</small>
+              <b>{t("settings.minimizeOnLaunch")}</b>
+              <small>{t("settings.minimizeOnLaunchHint")}</small>
             </div>
             <input
               type="checkbox"
@@ -136,14 +180,14 @@ export function SettingsView({
             />
           </label>
           <p className="sub muted" style={{ marginTop: 10 }}>
-            Per-game launch options can be edited on each game page under Installed &gt; Launch options.
+            {t("settings.launchOptionsHint")}
           </p>
         </div>
 
         <div className="panel settings-card span-2">
-          <h3>Install folder</h3>
+          <h3>{t("settings.installFolder")}</h3>
           <p className="sub">
-            Where the launcher installs native games. Existing saves live outside this folder and are never modified.
+            {t("settings.installFolderHint")}
           </p>
           {installRoot ? <div className="path" style={{ marginBottom: 10 }}>{installRoot}</div> : null}
           {canChangeRoot ? (
@@ -151,8 +195,8 @@ export function SettingsView({
               <input
                 type="text"
                 value={draftRoot}
-                placeholder="New install folder (full path)"
-                aria-label="New install folder"
+                placeholder={t("downloads.newFolderPlaceholder")}
+                aria-label={t("downloads.newFolderLabel")}
                 onChange={(event) => setDraftRoot(event.target.value)}
                 style={{ flex: 1, minWidth: 220 }}
               />
@@ -162,36 +206,36 @@ export function SettingsView({
                 disabled={draftRoot.trim().length === 0}
                 onClick={() => void applyRoot(draftRoot.trim())}
               >
-                Use this folder
+                {t("downloads.useThisFolder")}
               </button>
               <button type="button" className="btn sm" onClick={() => void applyRoot(null)}>
-                Default
+                {t("downloads.defaultFolder")}
               </button>
             </div>
           ) : null}
           {rootStatus ? <p className="sub" style={{ marginBottom: 8 }}>{rootStatus}</p> : null}
           <div className="btnrow">
             <button type="button" className="btn sm" disabled={!canOpenFolder} onClick={onOpenRootFolder}>
-              Open folder
+              {t("downloads.openFolder")}
             </button>
           </div>
         </div>
 
         <div className="panel settings-card span-2">
-          <h3>About &amp; diagnostics</h3>
+          <h3>{t("settings.aboutTitle")}</h3>
           <div className="kv compact">
-            <span>Mode</span>
-            <span>{desktop ? "Desktop shell (Tauri)" : "Browser preview"}</span>
-            <span>Platform</span>
+            <span>{t("settings.mode")}</span>
+            <span>{desktop ? t("settings.modeDesktop") : t("settings.modeBrowser")}</span>
+            <span>{t("settings.platform")}</span>
             <span>{platform}</span>
-            <span>Capabilities</span>
-            <span>{capabilities.size} active</span>
-            <span>Theme</span>
-            <span>{preferences.theme}</span>
+            <span>{t("settings.capabilities")}</span>
+            <span>{t("settings.capabilitiesActive", { count: capabilities.size })}</span>
+            <span>{t("settings.theme")}</span>
+            <span>{t(THEME_LABEL_KEYS[preferences.theme].name)}</span>
           </div>
           <div className="btnrow" style={{ marginTop: 12 }}>
             <button type="button" className="btn sm" onClick={onCheckUpdate}>
-              Check for launcher updates
+              {t("settings.checkUpdates")}
             </button>
           </div>
         </div>

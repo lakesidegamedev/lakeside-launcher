@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import "./home.css";
+import { useT } from "../../i18n";
 import type { FreeAccess } from "../../lib/freeAccess";
 import { chooseShowcase, type LiveEvent } from "./events";
 import { GAME_NAMES, KEY_ART, artUrl, fallbackArt } from "./keyart";
@@ -23,12 +24,12 @@ export interface HomeShowcaseProps {
   now?: Date;
 }
 
-const KIND_LABEL = {
-  release: "New release",
-  update: "Update ready",
-  free: "Free to play",
-  pack: "Country pack",
-  news: "Studio news",
+const KIND_LABEL_KEYS = {
+  release: "showcase.kindRelease",
+  update: "showcase.kindUpdate",
+  free: "showcase.kindFree",
+  pack: "showcase.kindPack",
+  news: "showcase.kindNews",
 } as const;
 
 /** The current time, refreshed every minute and the moment the window gets focus back. */
@@ -58,12 +59,19 @@ function EventPanel({
   player: PlayerState;
   onAction: HomeShowcaseProps["onAction"];
 }): JSX.Element {
+  const t = useT();
   const primary = event.action ? resolveAction(event.action, player) : null;
   const secondary = primary ? secondaryFor(primary, event.secondary) : event.secondary ? siteAction(event.secondary) : null;
+  const fallbackLabel =
+    event.kind === "free"
+      ? t("showcase.eventFree")
+      : event.kind === "countdown"
+        ? t("showcase.eventCountdown")
+        : t("showcase.eventOffer");
   return (
     <article className="event-item">
       <div>
-        <span className="event-label">{event.kicker ?? (event.kind === "free" ? "Free access" : event.kind === "countdown" ? "Coming soon" : "Offer")}</span>
+        <span className="event-label">{event.kicker ?? fallbackLabel}</span>
         <h3>{event.headline}</h3>
         <p>{event.line}</p>
       </div>
@@ -76,6 +84,7 @@ function EventPanel({
 }
 
 export function HomeShowcase({ feed, player, freeAccess, onAction, now: nowOverride }: HomeShowcaseProps): JSX.Element | null {
+  const t = useT();
   const now = useNow(nowOverride);
   const { events, slides } = useMemo(
     () => chooseShowcase(feed, player, now, freeAccess),
@@ -109,7 +118,7 @@ export function HomeShowcase({ feed, player, freeAccess, onAction, now: nowOverr
   };
 
   return (
-    <section className="show" aria-label="Featured stories" onKeyDown={onKey} tabIndex={0}>
+    <section className="show" aria-label={t("showcase.featuredAria")} onKeyDown={onKey} tabIndex={0}>
       {featured && slide ? (
         <article className="featured-story">
           <div className="feature-copy">
@@ -135,24 +144,24 @@ export function HomeShowcase({ feed, player, freeAccess, onAction, now: nowOverr
         </article>
       ) : null}
       {count > 1 ? (
-        <nav className="feature-index" aria-label="Stories">
+        <nav className="feature-index" aria-label={t("showcase.storiesAria")}>
           {slides.map(({ slide: story }, i) => (
             <button
               key={story.id}
               type="button"
               className="feature-link"
-              aria-label={`Show: ${story.tile ?? story.headline}`}
+              aria-label={t("showcase.showAria", { title: story.tile ?? story.headline })}
               aria-current={i === active}
               onClick={() => go(i)}
             >
-              <small>{story.kicker ?? KIND_LABEL[story.kind]}</small>
+              <small>{story.kicker ?? t(KIND_LABEL_KEYS[story.kind])}</small>
               <span>{story.tile ?? story.headline}</span>
             </button>
           ))}
         </nav>
       ) : null}
       {events.length > 0 ? (
-        <section className="feature-events" aria-label="Events">
+        <section className="feature-events" aria-label={t("showcase.eventsAria")}>
           {events.map((event) => <EventPanel key={event.id} event={event} player={player} onAction={onAction} />)}
         </section>
       ) : null}

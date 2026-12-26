@@ -1,6 +1,7 @@
 // The studio free-access switch (a free weekend). Pure helpers, no network.
 
 import { CATALOG, type Entitlements, type Product } from "../catalog";
+import { LANGUAGE_LOCALES, translate, type LauncherLanguage } from "../i18n";
 
 export interface FreeAccess {
   on: boolean;
@@ -20,21 +21,37 @@ export function parseFreeAccess(body: unknown): FreeAccess {
 }
 
 /** "Free until Sunday, November 22 at 5:00 PM Eastern", or "Free for now" when there is no end time. */
-export function freeUntilText(access: FreeAccess, now: Date = new Date()): string | null {
+export function freeUntilText(
+  access: FreeAccess,
+  now: Date = new Date(),
+  language: LauncherLanguage = "en",
+): string | null {
   if (!access.on) return null;
-  if (!access.endsAt) return "Free for now";
+  if (!access.endsAt) return translate(language, "free.forNow");
   const end = new Date(access.endsAt);
   if (end.getTime() <= now.getTime()) return null;
-  const parts = new Intl.DateTimeFormat("en-US", {
+  if (language === "en") {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York",
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).formatToParts(end);
+    const pick = (type: string): string => parts.find((part) => part.type === type)?.value ?? "";
+    const date = `${pick("weekday")}, ${pick("month")} ${pick("day")} at ${pick("hour")}:${pick("minute")} ${pick("dayPeriod")}`;
+    return translate("en", "free.until", { date });
+  }
+  const date = new Intl.DateTimeFormat(LANGUAGE_LOCALES[language], {
     timeZone: "America/New_York",
     weekday: "long",
     month: "long",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
-  }).formatToParts(end);
-  const pick = (type: string): string => parts.find((part) => part.type === type)?.value ?? "";
-  return `Free until ${pick("weekday")}, ${pick("month")} ${pick("day")} at ${pick("hour")}:${pick("minute")} ${pick("dayPeriod")} Eastern`;
+  }).format(end);
+  return translate(language, "free.until", { date });
 }
 
 /** True while free access is on and has not run out. */

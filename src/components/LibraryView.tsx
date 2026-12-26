@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useT } from "../i18n";
 import { playtimeText } from "./GameActivity";
 import type { GameRow } from "../lib/rows";
 import { KEY_ART } from "./home/keyart";
@@ -48,6 +49,7 @@ export function LibraryView({
   onUpdateAll,
   onSignIn,
 }: Props): JSX.Element {
+  const t = useT();
   const [filter, setFilter] = useState<Filter>("all");
   const [sortBy, setSortBy] = useState<SortBy>("recent");
   const [layout, setLayout] = useState<Layout>("grid");
@@ -76,34 +78,34 @@ export function LibraryView({
     });
 
   const chips: ReadonlyArray<{ id: Filter; label: string }> = [
-    { id: "all", label: "All" },
-    { id: "installed", label: "Installed" },
-    { id: "updates", label: "Updates" },
-    { id: "favorites", label: "Favorites" },
-    { id: "browser", label: "Browser" },
+    { id: "all", label: t("library.filterAll") },
+    { id: "installed", label: t("library.filterInstalled") },
+    { id: "updates", label: t("library.filterUpdates") },
+    { id: "favorites", label: t("library.filterFavorites") },
+    { id: "browser", label: t("library.filterBrowser") },
   ];
 
   return (
     <section>
       <div className="head library-heading">
-        <h1>Library</h1>
+        <h1>{t("library.title")}</h1>
         <span className="muted">
-          {rows.length} games, {counts.installed} installed
+          {t("library.summary", { total: rows.length, installed: counts.installed })}
         </span>
         <div className="sp">
           {counts.updates > 0 ? (
             <button type="button" className="btn p sm" onClick={onUpdateAll}>
-              Update all ({counts.updates})
+              {t("library.updateAllCount", { count: counts.updates })}
             </button>
           ) : null}
-          <div className="segmented" role="group" aria-label="Library layout">
+          <div className="segmented" role="group" aria-label={t("library.layoutAria")}>
             <button
               type="button"
               className={layout === "grid" ? "on" : undefined}
               aria-pressed={layout === "grid"}
               onClick={() => setLayout("grid")}
             >
-              Grid
+              {t("library.layoutGrid")}
             </button>
             <button
               type="button"
@@ -111,16 +113,16 @@ export function LibraryView({
               aria-pressed={layout === "list"}
               onClick={() => setLayout("list")}
             >
-              List
+              {t("library.layoutList")}
             </button>
           </div>
           <label className="search">
-            <span className="sr-only">Search your games</span>
+            <span className="sr-only">{t("library.searchLabel")}</span>
             <input
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search your games"
+              placeholder={t("library.searchLabel")}
             />
           </label>
         </div>
@@ -141,18 +143,18 @@ export function LibraryView({
           ))}
         </div>
         <label className="sort-label">
-          <span>Sort</span>
+          <span>{t("library.sort")}</span>
           <select value={sortBy} onChange={(event) => setSortBy(event.target.value as SortBy)}>
-            <option value="recent">Recently played</option>
-            <option value="name">Name</option>
-            <option value="playtime">Playtime</option>
+            <option value="recent">{t("library.sortRecent")}</option>
+            <option value="name">{t("library.sortName")}</option>
+            <option value="playtime">{t("library.sortPlaytime")}</option>
           </select>
         </label>
       </div>
 
       {visible.length === 0 ? (
         <div className="empty">
-          {rows.length === 0 ? "Nothing in your library yet. Open the Store to find a game." : "No games match."}
+          {rows.length === 0 ? t("library.emptyAll") : t("library.emptyFiltered")}
         </div>
       ) : layout === "grid" ? (
         <ul className="library-grid">
@@ -173,7 +175,11 @@ export function LibraryView({
                   <button
                     type="button"
                     className={row.favorite ? "fav-btn on" : "fav-btn"}
-                    aria-label={row.favorite ? `Remove ${row.title} from favorites` : `Add ${row.title} to favorites`}
+                    aria-label={
+                      row.favorite
+                        ? t("library.removeFavorite", { title: row.title })
+                        : t("library.addFavorite", { title: row.title })
+                    }
                     aria-pressed={Boolean(row.favorite)}
                     onClick={() => onToggleFavorite(row.product.id)}
                   >
@@ -182,30 +188,30 @@ export function LibraryView({
                   {row.running ? (
                     <span className="cover-badge ok">
                       <i className="pulse-dot" />
-                      Running
+                      {t("library.running")}
                     </span>
                   ) : row.updateAvailable ? (
-                    <span className="cover-badge warn">Update</span>
+                    <span className="cover-badge warn">{t("library.update")}</span>
                   ) : null}
                 </div>
                 <div className="library-game-body">
                   <div className="library-game-info">
                     <span className={`state ${row.state.tone}`}>
-                      {row.running ? "Now playing" : row.state.label}
+                      {row.running ? t("library.nowPlaying") : row.state.label}
                     </span>
                     <span className="muted">{row.freeText ?? row.state.detail ?? row.blurb}</span>
                   </div>
                   <dl className="library-playtime">
                     <div>
-                      <dt>Playtime</dt>
-                      <dd>{playtimeText(row.playtime)}</dd>
+                      <dt>{t("library.playtime")}</dt>
+                      <dd>{playtimeText(row.playtime, t)}</dd>
                     </div>
                     <div>
-                      <dt>Size</dt>
+                      <dt>{t("library.size")}</dt>
                       <dd>{row.sizeText}</dd>
                     </div>
                     <div>
-                      <dt>Last played</dt>
+                      <dt>{t("library.lastPlayed")}</dt>
                       <dd>{row.lastPlayed}</dd>
                     </div>
                   </dl>
@@ -214,10 +220,10 @@ export function LibraryView({
                   <button
                     type="button"
                     className="textlink"
-                    aria-label={`Details for ${row.title}`}
+                    aria-label={t("library.detailsFor", { title: row.title })}
                     onClick={() => onSelect(row)}
                   >
-                    Details
+                    {t("common.details")}
                   </button>
                   <button type="button" className="btn p sm" disabled={row.actionDisabled} onClick={() => onAction(row)}>
                     {row.action.label}
@@ -231,12 +237,12 @@ export function LibraryView({
         <table className="library-table">
           <thead>
             <tr>
-              <th>Game</th>
-              <th>Status</th>
-              <th>Size</th>
-              <th>Playtime</th>
-              <th>Last played</th>
-              <th className="r">Action</th>
+              <th>{t("library.colGame")}</th>
+              <th>{t("library.colStatus")}</th>
+              <th>{t("library.colSize")}</th>
+              <th>{t("library.playtime")}</th>
+              <th>{t("library.lastPlayed")}</th>
+              <th className="r">{t("library.colAction")}</th>
             </tr>
           </thead>
           <tbody>
@@ -258,17 +264,21 @@ export function LibraryView({
                   </td>
                   <td>
                     <span className={`state ${row.state.tone}`}>
-                      {row.running ? "Now playing" : row.state.label}
+                      {row.running ? t("library.nowPlaying") : row.state.label}
                     </span>
                   </td>
                   <td>{row.sizeText}</td>
-                  <td>{playtimeText(row.playtime)}</td>
+                  <td>{playtimeText(row.playtime, t)}</td>
                   <td className="muted">{row.lastPlayed}</td>
                   <td className="r">
                     <button
                       type="button"
                       className={row.favorite ? "btn sm on-fav" : "btn sm"}
-                      aria-label={row.favorite ? `Unfavorite ${row.title}` : `Favorite ${row.title}`}
+                      aria-label={
+                        row.favorite
+                          ? t("library.removeFavorite", { title: row.title })
+                          : t("library.addFavorite", { title: row.title })
+                      }
                       onClick={() => onToggleFavorite(row.product.id)}
                     >
                       {row.favorite ? "★" : "☆"}
@@ -286,9 +296,9 @@ export function LibraryView({
 
       {!signedIn ? (
         <div className="note" style={{ marginTop: 12 }}>
-          You are not signed in, so only free games show here.{" "}
+          {t("library.signedOutNote")}{" "}
           <button type="button" className="textlink" onClick={onSignIn}>
-            Sign in to load your purchases
+            {t("library.signInPurchases")}
           </button>
           .
         </div>

@@ -1,16 +1,21 @@
 import { useEffect, useState } from "react";
+import { translate, useT, type Translator } from "../i18n";
 import type { Session } from "../platform/client";
 import { isDesktop, readAchievements, type Achievements, type Playtime } from "../lib/tauri";
 
 type AchFilter = "all" | "unlocked" | "locked";
 
-export function playtimeText(playtime?: Playtime): string {
+const defaultT: Translator = (key, vars) => translate("en", key, vars);
+
+export function playtimeText(playtime?: Playtime, t: Translator = defaultT): string {
   if (!playtime) return "-";
   const minutes = Math.floor(playtime.milliseconds / 60_000);
-  if (minutes === 0) return "< 1 min";
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes === 0) return t("activity.lessThanMin");
+  if (minutes < 60) return t("activity.minutes", { count: minutes });
   const remainder = minutes % 60;
-  return `${Math.floor(minutes / 60)} hr${remainder ? ` ${remainder} min` : ""}`;
+  return remainder
+    ? t("activity.hoursMinutes", { hours: Math.floor(minutes / 60), minutes: remainder })
+    : t("activity.hours", { count: Math.floor(minutes / 60) });
 }
 
 export function GameActivity({
@@ -22,6 +27,7 @@ export function GameActivity({
   session: Session | null;
   playtime?: Playtime;
 }): JSX.Element {
+  const t = useT();
   const [result, setResult] = useState<Achievements | null>(null);
   const [failed, setFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -70,55 +76,54 @@ export function GameActivity({
     .sort((a, b) => Number(Boolean(b.earnedAt)) - Number(Boolean(a.earnedAt)));
 
   const status = !desktop
-    ? "Available in the desktop launcher."
+    ? t("activity.desktopOnly")
     : ahd && !session
-      ? "Sign in with your linked account to sync A House Divided achievements."
+      ? t("activity.signInAhdSync")
       : failed
         ? result
-          ? "Could not refresh. Showing the last successful sync."
-          : "Could not load achievements. Try refreshing."
+          ? t("activity.refreshFailedStale")
+          : t("activity.loadFailed")
         : !result
-          ? "Loading achievements..."
+          ? t("activity.loading")
           : result.status === "pending"
-            ? "A House Divided achievement sync is rolling out."
+            ? t("activity.ahdRollingOut")
             : result.status === "unlinked"
-              ? "Sign in with A House Divided to sync your game achievements."
+              ? t("activity.unlinkedAhd")
               : result.status === "expired"
-                ? "Your session has expired. Sign in again to sync."
+                ? t("activity.sessionExpired")
                 : result.status === "unsupported"
-                  ? "This game has not connected achievements yet."
+                  ? t("activity.unsupported")
                   : achievements.length === 0
-                    ? "No achievements earned yet."
+                    ? t("activity.noneYet")
                     : null;
 
   return (
-    <section className="game-activity" aria-label="Game activity">
+    <section className="game-activity" aria-label={t("activity.ariaLabel")}>
       <div className="playtime-summary">
         <div>
-          <span className="muted small">Playtime on this device</span>
-          <strong>{playtimeText(playtime)}</strong>
+          <span className="muted small">{t("activity.playtimeDevice")}</span>
+          <strong>{playtimeText(playtime, t)}</strong>
         </div>
         {playtime?.running ? (
           <span className="live-pill">
             <i className="pulse-dot" />
-            Now playing
+            {t("activity.nowPlaying")}
           </span>
         ) : null}
       </div>
 
       <header className="activity-heading">
         <h2>
-          Achievements{" "}
+          {t("activity.achievements")}{" "}
           {achievements.length > 0 ? (
             <span className="ach-count">
-              {unlocked}
-              {ahd ? " earned" : ` / ${achievements.length}`}
+              {ahd ? t("activity.earnedCount", { count: unlocked }) : `${unlocked} / ${achievements.length}`}
             </span>
           ) : null}
         </h2>
         <div className="ach-controls">
           {achievements.length > 0 ? (
-            <div className="segmented small" role="group" aria-label="Filter achievements">
+            <div className="segmented small" role="group" aria-label={t("activity.filterAria")}>
               {(["all", "unlocked", "locked"] as const).map((id) => (
                 <button
                   key={id}
@@ -126,25 +131,29 @@ export function GameActivity({
                   className={filter === id ? "on" : undefined}
                   onClick={() => setFilter(id)}
                 >
-                  {id === "all" ? "All" : id === "unlocked" ? "Unlocked" : "Locked"}
+                  {id === "all"
+                    ? t("activity.filterAll")
+                    : id === "unlocked"
+                      ? t("activity.filterUnlocked")
+                      : t("activity.filterLocked")}
                 </button>
               ))}
             </div>
           ) : null}
           {canRead && (ahd || failed) ? (
             <button type="button" className="btn sm" onClick={() => setRefresh((value) => value + 1)}>
-              Refresh
+              {t("common.refresh")}
             </button>
           ) : null}
         </div>
       </header>
 
       {achievements.length > 0 ? (
-        <div className="ach-progress" aria-label={`${pct}% unlocked`}>
+        <div className="ach-progress" aria-label={t("activity.progressAria", { percent: pct })}>
           <div className="prog">
             <i style={{ width: `${pct}%` }} />
           </div>
-          <small className="muted">{pct}% complete</small>
+          <small className="muted">{t("activity.percentComplete", { percent: pct })}</small>
         </div>
       ) : null}
 
@@ -172,8 +181,8 @@ export function GameActivity({
                   {date && !Number.isNaN(date.getTime())
                     ? date.toLocaleDateString()
                     : earned
-                      ? "Earned"
-                      : "Locked"}
+                      ? t("activity.earned")
+                      : t("activity.locked")}
                 </span>
               </li>
             );
