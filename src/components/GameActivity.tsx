@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { translate, useT, type Translator } from "../i18n";
 import type { Session } from "../platform/client";
+import { computeAchievementStats, filterAchievements, type AchievementFilter } from "../lib/achievements";
+import { DEMO_ACHIEVEMENTS } from "../lib/demo";
 import { isDesktop, readAchievements, type Achievements, type Playtime } from "../lib/tauri";
 
-type AchFilter = "all" | "unlocked" | "locked";
 
 const defaultT: Translator = (key, vars) => translate("en", key, vars);
 
@@ -31,7 +32,8 @@ export function GameActivity({
   const [result, setResult] = useState<Achievements | null>(null);
   const [failed, setFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [filter, setFilter] = useState<AchFilter>("all");
+  const [filter, setFilter] = useState<AchievementFilter>("all");
+  const [query, setQuery] = useState("");
   const ahd = productId === "ahd";
   const desktop = isDesktop();
   const canRead = desktop && (!ahd || !!session);
@@ -64,18 +66,21 @@ export function GameActivity({
     };
   }, [ahd, canRead, productId, refresh, session]);
 
-  const achievements = canRead ? result?.achievements ?? [] : [];
-  const unlocked = achievements.filter((entry) => entry.earnedAt).length;
-  const pct = achievements.length > 0 ? Math.round((unlocked / achievements.length) * 100) : 0;
-  const filtered = achievements
-    .filter((entry) => {
-      if (filter === "unlocked") return Boolean(entry.earnedAt);
-      if (filter === "locked") return !entry.earnedAt;
-      return true;
-    })
-    .sort((a, b) => Number(Boolean(b.earnedAt)) - Number(Boolean(a.earnedAt)));
+  const demoResult = !desktop ? DEMO_ACHIEVEMENTS[productId] ?? null : null;
+  const effectiveResult = canRead ? result : demoResult;
+  const achievements = effectiveResult?.achievements ?? [];
+  const stats = computeAchievementStats(achievements, 19);
+  const unlocked = stats.unlocked;
+  const pct = stats.percent;
+  const filtered = filterAchievements(achievements, filter, query);
+  const sourceLabel =
+    effectiveResult?.status === "local"
+      ? desktop ? "Native Snapshot" : "Preview Snapshot"
+      : effectiveResult?.status === "synced"
+        ? "Account Synced"
+        : null;
 
-  const status = !desktop
+  const status = !desktop && !demoResult
     ? t("activity.desktopOnly")
     : ahd && !session
       ? t("activity.signInAhdSync")
@@ -149,11 +154,36 @@ export function GameActivity({
       </header>
 
       {achievements.length > 0 ? (
-        <div className="ach-progress" aria-label={t("activity.progressAria", { percent: pct })}>
-          <div className="prog">
-            <i style={{ width: `${pct}%` }} />
+        <div className="ach-overview">
+          <div className="ach-ring-wrap" aria-label={t("activity.progressAria", { percent: pct })}>
+            <svg className="ach-ring" viewBox="0 0 48 48" aria-hidden="true">
+              <circle className="ach-ring-track" cx="24" cy="24" r="19" />
+              <circle
+                className="ach-ring-fill"
+                cx="24"
+                cy="24"
+                r="19"
+                strokeDasharray={stats.ringCircumference}
+                strokeDashoffset={stats.ringOffset}
+              />
+            </svg>
+            <span className="ach-ring-label">{pct}%</span>
           </div>
-          <small className="muted">{t("activity.percentComplete", { percent: pct })}</small>
+          <div className="ach-overview-copy">
+            <div className="ach-meta-row">
+              <strong>{stats.unlocked} / {stats.total}</strong>
+              {sourceLabel ? <span className="source-pill">{sourceLabel}</span> : null}
+            </div>
+            <div className="prog"><i style={{ width: `${pct}%` }} /></div>
+          </div>
+          <input
+            type="search"
+            className="ach-search"
+            value={query}
+            placeholder="Filter achievements..."
+            aria-label="Search achievements"
+            onChange={(e) => setQuery(e.target.value)}
+          />
         </div>
       ) : null}
 

@@ -380,3 +380,28 @@ export function readAchievements(productId: string): Promise<Achievements> {
     ? invoke("ahd_achievements")
     : invoke("local_achievements", { productId });
 }
+
+export interface SaveBackup {
+  id: string;
+  productId: string;
+  label: string;
+  createdAt: number;
+  fileCount: number;
+  totalBytes: number;
+}
+
+export function listSaveBackups(productId: string): Promise<SaveBackup[]> {
+  return invoke<SaveBackup[]>("list_save_backups", { productId });
+}
+
+export function createSaveBackup(productId: string, label?: string): Promise<SaveBackup> {
+  return invoke<SaveBackup>("create_save_backup", { productId, label: label ?? null });
+}
+
+export function restoreSaveBackup(productId: string, backupId: string): Promise<SaveBackup> {
+  return invoke<SaveBackup>("restore_save_backup", { productId, backupId });
+}
+
+export function deleteSaveBackup(productId: string, backupId: string): Promise<void> {
+  return invoke<void>("delete_save_backup", { productId, backupId });
+}

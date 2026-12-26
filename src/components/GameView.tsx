@@ -14,6 +14,7 @@ import {
 import { formatDay, plainNotes } from "../lib/format";
 import type { Session } from "../platform/client";
 import { GameActivity } from "./GameActivity";
+import { SaveBackupsPanel } from "./SaveBackupsPanel";
 import { KEY_ART } from "./home/keyart";
 import { gameKeyForRow } from "../lib/home";
 
@@ -88,6 +89,7 @@ export function GameView({
   const [verifyResult, setVerifyResult] = useState<VerifyReport | null>(null);
   const [argsDraft, setArgsDraft] = useState(launchArgs);
   const [argsStatus, setArgsStatus] = useState<string | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
 
   useEffect(() => {
     setArgsDraft(launchArgs);
@@ -222,7 +224,10 @@ export function GameView({
 
           {shownNotes.length > 0 ? (
             <>
-              <h2>{t("game.patchNotes")}</h2>
+              <div className="section-head-row">
+                <h2>{t("game.patchNotes")}</h2>
+                <button type="button" className="btn sm" onClick={() => setNotesOpen(true)}>Release notes</button>
+              </div>
               <div className="notes-timeline">
                 {shownNotes.map((note) => (
                   <article className="note-card" key={note.version}>
@@ -449,6 +454,8 @@ export function GameView({
             </div>
           ) : null}
 
+          <SaveBackupsPanel productId={product.id} running={Boolean(row.running)} />
+
           <div className="panel">
             <h3>{t("game.whereToPlay")}</h3>
             <div className="kv">
@@ -472,6 +479,27 @@ export function GameView({
           </div>
         </aside>
       </div>
+      {notesOpen ? (
+        <div className="palette-backdrop" role="dialog" aria-modal="true" aria-label="Release notes" onClick={() => setNotesOpen(false)}>
+          <div className="shortcuts-modal release-modal" onClick={(e) => e.stopPropagation()}>
+            <header className="shortcuts-head">
+              <h2>{row.title} — Release notes</h2>
+              <button type="button" className="btn sm" onClick={() => setNotesOpen(false)}>Close</button>
+            </header>
+            <div className="notes-timeline">
+              {shownNotes.map((note) => (
+                <article className="note-card" key={note.version}>
+                  <header>
+                    <span className="tag">{note.version}</span>
+                    <span className="muted small">{formatDay(note.publishedAt)}</span>
+                  </header>
+                  <p>{plainNotes(note.body)}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

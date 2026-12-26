@@ -2,7 +2,7 @@
 // screens can be seen and screenshotted without installing anything. Never
 // used in the desktop app.
 
-import type { InstalledProduct, PatchNote, ReleaseProduct } from "./tauri";
+import type { Achievements, InstalledProduct, PatchNote, ReleaseProduct, SaveBackup } from "./tauri";
 import type { DownloadItem } from "./downloads";
 
 export const DEMO_RELEASES: Record<string, ReleaseProduct> = {
@@ -101,3 +101,21 @@ export const DEMO_DOWNLOADS: DownloadItem[] = [
     finishedAt: null,
   },
 ];
+
+export const DEMO_ACHIEVEMENTS: Record<string, Achievements> = {
+  "urban-sprawl": {
+    status: "local",
+    achievements: [
+      { id: "goal-settle", name: "First Settlement", description: "Grow a town to 300 residents.", earnedAt: "2026-12-20T18:10:00Z" },
+      { id: "goal-water", name: "Clean Water", description: "Build a water tower to unlock further growth.", earnedAt: "2026-12-21T09:45:00Z" },
+      { id: "goal-school", name: "First Bell", description: "Build a school for your residents.", earnedAt: null },
+      { id: "metropolis-25k", name: "Metropolis", description: "Grow a city to 25,000 residents.", earnedAt: null },
+    ],
+  },
+};
+
+export const DEMO_BACKUPS: Record<string, SaveBackup[]> = {
+  "urban-sprawl": [
+    { id: "b-demo-1", productId: "urban-sprawl", label: "Before harbour expansion", createdAt: 1798240000, fileCount: 3, totalBytes: 245760 },
+  ],
+};
