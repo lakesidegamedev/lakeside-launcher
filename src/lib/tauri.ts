@@ -149,6 +149,8 @@ export interface InstallRequest {
   /** Save-only package instead of this system's installer: "deb". */
   package?: string;
   channel?: BuildChannel;
+  /** Attempt HTTP Range resume from an existing partial download. */
+  resume?: boolean;
 }
 
 export async function isInstalled(executable: string): Promise<boolean> {
@@ -165,7 +167,20 @@ export async function installRelease(request: InstallRequest): Promise<InstallRe
     commercialId: request.commercialId ?? null,
     package: request.package ?? null,
     channel: request.channel ?? null,
+    resume: request.resume ?? false,
   });
+}
+
+export async function pauseDownload(productId: string): Promise<boolean> {
+  return invoke<boolean>("pause_download", { productId });
+}
+
+export async function cancelDownload(productId: string): Promise<boolean> {
+  return invoke<boolean>("cancel_download", { productId });
+}
+
+export async function setBandwidthLimit(bytesPerSec: number): Promise<void> {
+  await invoke<void>("set_bandwidth_limit", { bytesPerSec });
 }
 
 export async function onInstallProgress(
@@ -228,8 +243,13 @@ export type Capability =
   | "uninstall_product"
   | "install_details"
   | "set_install_root"
-  | "verify_installed"
-  | "pause_download";
+  | "verify_product"
+  | "storage_summary"
+  | "pause_download"
+  | "cancel_download"
+  | "set_bandwidth_limit"
+  | "preferences"
+  | "running_products";
 
 export async function getCapabilities(): Promise<ReadonlySet<Capability>> {
   try {
@@ -310,6 +330,49 @@ export interface Achievements {
 
 export function readPlaytime(): Promise<Record<string, Playtime>> {
   return invoke("playtime");
+}
+
+export interface VerifyReport {
+  ok: boolean;
+  status: string;
+  checkedFiles: number;
+  totalBytes: number;
+  message: string;
+}
+
+export interface StorageEntry {
+  productId: string;
+  bytes: number;
+  files: number;
+  path: string;
+}
+
+export async function verifyProduct(productId: string, executable: string | null): Promise<VerifyReport> {
+  return invoke<VerifyReport>("verify_product", { productId, executable });
+}
+
+export async function storageSummary(): Promise<StorageEntry[]> {
+  return invoke<StorageEntry[]>("storage_summary");
+}
+
+export async function getPreferences(): Promise<import("./preferences").LauncherPreferences> {
+  return invoke<import("./preferences").LauncherPreferences>("get_preferences");
+}
+
+export async function savePreferences(
+  preferences: import("./preferences").LauncherPreferences,
+): Promise<import("./preferences").LauncherPreferences> {
+  return invoke<import("./preferences").LauncherPreferences>("save_preferences", { preferences });
+}
+
+export async function runningProducts(): Promise<string[]> {
+  return invoke<string[]>("running_products");
+}
+
+export async function onRunningChanged(handler: (ids: string[]) => void): Promise<() => void> {
+  if (!isDesktop()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<string[]>("running-changed", (event) => handler(event.payload));
 }
 
 export function readAchievements(productId: string): Promise<Achievements> {

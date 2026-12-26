@@ -10,17 +10,15 @@ import {
   tierPrice,
   type LiveCatalog,
 } from "../lib/liveCatalog";
-import { Thumb } from "./Thumb";
+import { KEY_ART } from "./home/keyart";
+import { gameKeyForRow } from "../lib/home";
 
 interface Props {
   catalog: LiveCatalog | null;
-  /** False when this is the bundled copy because the live one could not be read. */
   live: boolean;
   entitlements: Entitlements;
-  /** Paid products open only because free access is on, and the "Free until ..." wording. */
   freeIds?: ReadonlySet<string>;
   freeText?: string | null;
-  /** The public free-access wording ("Free until ..."), shown signed in or not. Null when off. */
   freeWeek?: string | null;
   products: readonly Product[];
   signedIn: boolean;
@@ -59,12 +57,8 @@ export function StoreView({
   const addonItems = products.flatMap((product) =>
     addOnRows(addonsFor(product, catalog), entitlements).map((row) => ({ product, row })),
   );
-  // While free access is on, no paid item shows a price or a Buy button: it says
-  // Free (usual price struck through), and signed-out players are asked to sign in.
   const free = freeWeek !== null;
   const paid = (product: Product): boolean => product.entitlementIds.length > 0 && !product.staffOnly;
-  // Add-on rows (Margin of Victory packs) are opened by free access too, although the base
-  // product has no entitlement of its own. Staff-only products stay out.
   const addonFree = (product: Product): boolean => !product.staffOnly;
   const freePrice = (usual: string): JSX.Element => (
     <>
@@ -74,9 +68,6 @@ export function StoreView({
       </small>
     </>
   );
-  // Free access shows up in the entitlements as owned. For the store that is not owning:
-  // the game is free for now, so it gets the Free treatment, not Owned.
-  // Packs of a game with no base entitlement are never merged in, so owning one is real.
   const bought = (product: Product, owned: boolean): boolean =>
     owned && !(free && freeIds?.has(product.id) && product.entitlementIds.length > 0);
   const freeAction = (owned: boolean): JSX.Element =>
@@ -145,63 +136,72 @@ export function StoreView({
       ) : null}
 
       <h2>Games</h2>
-      <table>
-        <tbody>
-          {products.map((product) => {
-            const owned = ownedLabel(product, entitlements);
-            return (
-              <tr key={product.id}>
-                <td>
-                  <div className="rowlink static">
-                    <Thumb product={product} />
-                    <span>
-                      <b>
-                        <span className="dot" style={{ background: product.accent }} /> {product.title}
-                      </b>
-                      <small>
-                        {product.platforms.map((platform) => PLATFORM_NAMES[platform] ?? platform).join(", ")}.{" "}
-                        {product.blurb}
-                      </small>
-                    </span>
-                  </div>
-                </td>
-                <td>
-                  <b>
-                    {free && (paid(product) || (product.addonGame && addonFree(product))) && !bought(product, owned === "owned")
+      <div className="store-grid">
+        {products.map((product) => {
+          const owned = ownedLabel(product, entitlements);
+          const key = gameKeyForRow(product.id);
+          const art = (key ? KEY_ART[key] : undefined) ?? product.art;
+          const isFreePromo =
+            free &&
+            (paid(product) || Boolean(product.addonGame && addonFree(product))) &&
+            !bought(product, owned === "owned");
+          return (
+            <article
+              key={product.id}
+              className="store-card"
+              style={{ ["--game-accent" as string]: product.accent }}
+            >
+              <button type="button" className="store-art" onClick={() => onOpenGame(product)}>
+                {art ? <img src={art} alt="" /> : null}
+                <div className="store-art-scrim" />
+                {freeIds?.has(product.id) && freeText ? (
+                  <span className="store-badge ok">{freeText}</span>
+                ) : owned === "owned" ? (
+                  <span className="store-badge ok">Owned</span>
+                ) : owned === "free" ? (
+                  <span className="store-badge">Free</span>
+                ) : null}
+              </button>
+              <div className="store-card-body">
+                <div className="store-title-row">
+                  <span className="dot" style={{ background: product.accent }} />
+                  <h3>{product.title}</h3>
+                </div>
+                <p className="muted small">
+                  {product.platforms.map((platform) => PLATFORM_NAMES[platform] ?? platform).join(", ")}.{" "}
+                  {product.blurb}
+                </p>
+                <div className="store-card-foot">
+                  <b className="store-price">
+                    {isFreePromo
                       ? freePrice(
-                          priceSummary(product, catalog, entitlements).replace(/^Free (to play|base game), /, ""),
+                          priceSummary(product, catalog, entitlements).replace(
+                            /^Free (to play|base game), /,
+                            "",
+                          ),
                         )
                       : priceSummary(product, catalog, entitlements)}
                   </b>
-                </td>
-                <td>
-                  {freeIds?.has(product.id) && freeText ? (
-                    <span className="owned">{freeText}</span>
-                  ) : owned === "owned" ? (
-                    <span className="owned">Owned</span>
-                  ) : owned === "free" ? (
-                    <span className="tag">Free</span>
-                  ) : null}
-                </td>
-                <td className="r">
-                  {owned === "buy" && free && !signedIn ? (
-                    <button type="button" className="btn sm p" onClick={onSignIn}>
-                      Sign in to play free
+                  <div className="btnrow">
+                    {owned === "buy" && free && !signedIn ? (
+                      <button type="button" className="btn sm p" onClick={onSignIn}>
+                        Sign in to play free
+                      </button>
+                    ) : owned === "buy" && !free ? (
+                      <button type="button" className="btn sm p" onClick={() => onBuy(product)}>
+                        Buy
+                      </button>
+                    ) : null}
+                    <button type="button" className="btn sm" onClick={() => onOpenGame(product)}>
+                      Details
                     </button>
-                  ) : owned === "buy" && !free ? (
-                    <button type="button" className="btn sm p" onClick={() => onBuy(product)}>
-                      Buy
-                    </button>
-                  ) : null}{" "}
-                  <button type="button" className="btn sm" onClick={() => onOpenGame(product)}>
-                    Details
-                  </button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  </div>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
 
       {addonItems.length > 0 ? (
         <>
@@ -225,7 +225,11 @@ export function StoreView({
                   <td>{product.title}</td>
                   <td className="wrap">{row.detail}</td>
                   <td className="r">
-                    <b>{free && addonFree(product) && !bought(product, row.owned) ? freePrice(row.priceText) : row.priceText}</b>
+                    <b>
+                      {free && addonFree(product) && !bought(product, row.owned)
+                        ? freePrice(row.priceText)
+                        : row.priceText}
+                    </b>
                   </td>
                   <td className="r">
                     {free && addonFree(product) ? (
@@ -261,14 +265,24 @@ export function StoreView({
                     </td>
                     <td className="r">
                       <b>
-                        {free && paid(product) && !bought(product, product.entitlementIds.some((id) => entitlements[id] === "owned"))
+                        {free &&
+                        paid(product) &&
+                        !bought(
+                          product,
+                          product.entitlementIds.some((id) => entitlements[id] === "owned"),
+                        )
                           ? freePrice(formatPrice(edition.priceCents, edition.currency))
                           : formatPrice(edition.priceCents, edition.currency)}
                       </b>
                     </td>
                     <td className="r">
                       {free && paid(product) ? (
-                        freeAction(bought(product, product.entitlementIds.some((id) => entitlements[id] === "owned")))
+                        freeAction(
+                          bought(
+                            product,
+                            product.entitlementIds.some((id) => entitlements[id] === "owned"),
+                          ),
+                        )
                       ) : product.entitlementIds.some((id) => entitlements[id] === "owned") ? (
                         <span className="owned">Owned</span>
                       ) : (
@@ -288,39 +302,32 @@ export function StoreView({
       {catalog.subscriptionsAvailable && catalog.subscriptions.length > 0 ? (
         <>
           <h2>Support the studio</h2>
-          <table>
-            <thead>
-              <tr>
-                <th>Tier</th>
-                <th>What it gives</th>
-                <th className="r">Price</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {catalog.subscriptions.map((tier) => (
-                <tr key={tier.id}>
-                  <td>
-                    <b>{tier.name}</b>
-                  </td>
-                  <td className="wrap">
-                    {tierDescription(tier, catalog)}
-                  </td>
-                  <td className="r">{tierPrice(tier)}</td>
-                  <td className="r">
-                    <button
-                      type="button"
-                      className="btn sm"
-                      onClick={() => onOpenUrl("https://lakesidegames.net/account")}
-                    >
-                      Subscribe
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {catalog.tiersNote ? <p className="muted small">{catalog.tiersNote}</p> : null}
+          <div className="tier-grid">
+            {catalog.subscriptions.map((tier, idx) => (
+              <article
+                className={idx === 1 ? "tier-card featured" : "tier-card"}
+                key={tier.id}
+              >
+                <header>
+                  <h3>{tier.name}</h3>
+                  <div className="tier-price">{tierPrice(tier)}</div>
+                </header>
+                <p className="muted">{tierDescription(tier, catalog)}</p>
+                <button
+                  type="button"
+                  className={idx === 1 ? "btn p sm" : "btn sm"}
+                  onClick={() => onOpenUrl("https://lakesidegames.net/account")}
+                >
+                  Subscribe
+                </button>
+              </article>
+            ))}
+          </div>
+          {catalog.tiersNote ? (
+            <p className="muted small" style={{ marginTop: 10 }}>
+              {catalog.tiersNote}
+            </p>
+          ) : null}
         </>
       ) : null}
     </section>

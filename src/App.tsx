@@ -15,9 +15,11 @@ import { createPlatformClient, type Session } from "./platform/client";
 import { buildSignInUrl, type SignInProvider } from "./lib/signin";
 import {
   beginSignIn,
+  cancelDownload,
   getAccountRelease,
   getCapabilities,
   getPatchNotes,
+  getPreferences,
   getReleaseManifest,
   installDetails,
   installRelease,
@@ -27,15 +29,23 @@ import {
   launchProduct,
   detectDesktopApp,
   onInstallProgress,
+  onRunningChanged,
   onSignInCode,
   openExternal,
   openInstallFolder,
   openWebGame,
+  pauseDownload,
   readPlaytime,
+  runningProducts,
+  savePreferences,
+  setBandwidthLimit,
+  storageSummary,
   type Playtime,
+  type StorageEntry,
   getInstallRoot as getInstallRootSetting,
   setInstallRoot as setInstallRootSetting,
   uninstallProduct,
+  verifyProduct,
   type Capability,
   type InstallDetails,
   type InstalledProduct,
@@ -53,10 +63,20 @@ import { formatPrice } from "./catalog";
 import {
   activeDownloads,
   applyProgress,
+  moveDownloadUp,
   newDownload,
   nextToStart,
+  pauseDownloadState,
+  resumeDownloadState,
   type DownloadItem,
 } from "./lib/downloads";
+import {
+  applyPreferencesToDocument,
+  loadLocalPreferences,
+  saveLocalPreferences,
+  toggleFavorite,
+  type LauncherPreferences,
+} from "./lib/preferences";
 import { DEMO_DOWNLOADS, DEMO_INSTALLED, DEMO_NOTES, DEMO_RELEASES } from "./lib/demo";
 import type { GameRow } from "./lib/rows";
 import { TopBar, type View } from "./components/TopBar";
@@ -64,6 +84,8 @@ import { LibraryView } from "./components/LibraryView";
 import { GameView } from "./components/GameView";
 import { StoreView } from "./components/StoreView";
 import { DownloadsView } from "./components/DownloadsView";
+import { SettingsView } from "./components/SettingsView";
+import { CommandPalette } from "./components/CommandPalette";
 import { AccountView } from "./components/AccountView";
 import { SignInView } from "./components/SignInView";
 import { StatusBar } from "./components/StatusBar";
@@ -137,6 +159,17 @@ export function App(): JSX.Element {
   const [installRoot, setInstallRoot] = useState<string | null>(null);
   const [homeFeed, setHomeFeed] = useState<HomeFeed | null>(null);
   const [freeAccess, setFreeAccess] = useState<FreeAccess>(FREE_ACCESS_OFF);
+  const [preferences, setPreferences] = useState<LauncherPreferences>(() => loadLocalPreferences());
+  const [runningIds, setRunningIds] = useState<string[]>([]);
+  const [storage, setStorage] = useState<StorageEntry[]>(() =>
+    demo
+      ? [
+          { productId: "ahd", bytes: 272 * 1024 * 1024, files: 14, path: "AHDClient" },
+          { productId: "corporate-warfare", bytes: 64 * 1024 * 1024, files: 6, path: "CorporateWarfare" },
+        ]
+      : [],
+  );
+  const [paletteOpen, setPaletteOpen] = useState(false);
   // Free weekend: while the studio switch is on, signed-in players can install and play paid games.
   const freeNow = session ? freeAccess : FREE_ACCESS_OFF;
   const freeText = freeUntilText(freeNow);
@@ -246,10 +279,58 @@ export function App(): JSX.Element {
     void getCapabilities().then((next) => {
       if (!cancelled) setCapabilities(next);
     });
+    void getPreferences()
+      .then((prefs) => {
+        if (!cancelled) setPreferences(prefs);
+      })
+      .catch(() => {});
+    void runningProducts()
+      .then((ids) => {
+        if (!cancelled) setRunningIds(ids);
+      })
+      .catch(() => {});
+    let stopRunning: (() => void) | null = null;
+    void onRunningChanged((ids) => {
+      if (!cancelled) setRunningIds(ids);
+    }).then((stop) => {
+      stopRunning = stop;
+    });
+    return () => {
+      cancelled = true;
+      stopRunning?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    applyPreferencesToDocument(preferences);
+    saveLocalPreferences(preferences);
+  }, [preferences]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      } else if (event.key === "Escape") {
+        setPaletteOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!isDesktop() || !capabilities.has("storage_summary")) return;
+    let cancelled = false;
+    void storageSummary()
+      .then((entries) => {
+        if (!cancelled) setStorage(entries);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [capabilities, installed]);
 
   useEffect(() => {
     if (!isDesktop()) return;
@@ -611,7 +692,49 @@ export function App(): JSX.Element {
     return !!latest && isNewerVersion(latest, current);
   }
 
-  function enqueueInstall(product: Product, channel = installedChannel(product)): void {
+  async function updatePreferences(next: LauncherPreferences): Promise<LauncherPreferences> {
+    setPreferences(next);
+    if (isDesktop()) {
+      const saved = await savePreferences(next);
+      setPreferences(saved);
+      void setBandwidthLimit(saved.bandwidthLimitBps).catch(() => {});
+      return saved;
+    }
+    return next;
+  }
+
+  function handlePauseDownload(id: string): void {
+    const active = downloads.find((item) => item.id === id);
+    if (!active) return;
+    if (active.status === "running" && isDesktop()) {
+      void pauseDownload(id).catch(() => {});
+    }
+    setDownloads((previous) => pauseDownloadState(previous, id));
+  }
+
+  function handleCancelDownload(id: string): void {
+    const active = downloads.find((item) => item.id === id);
+    if (!active) return;
+    if (active.status === "running" && isDesktop()) {
+      void cancelDownload(id).catch(() => {});
+    }
+    setDownloads((previous) => previous.filter((item) => item.id !== id));
+  }
+
+  function handleResumeDownload(id: string): void {
+    setDownloads((previous) => resumeDownloadState(previous, id));
+  }
+
+  function handleUpdateAll(): void {
+    const updates = allRows.filter((entry) => entry.updateAvailable && entry.desktop);
+    if (updates.length === 0) return;
+    for (const entry of updates) {
+      if (entry.desktop) enqueueInstall(entry.desktop);
+    }
+    setNotice(`Queued ${updates.length} update${updates.length === 1 ? "" : "s"}.`);
+  }
+
+  function enqueueInstall(product: Product, channel = installedChannel(product), resume = false): void {
     const release = releaseFor(product, channel);
     if (!release || !artifactFor(product, channel)?.sha256) {
       setNotice("No verified installer is published for this platform yet.");
@@ -622,7 +745,8 @@ export function App(): JSX.Element {
     setDownloads((previous) => {
       if (activeDownloads(previous).some((item) => item.id === product.id)) return previous;
       const rest = previous.filter((item) => item.id !== product.id);
-      return [...rest, newDownload(product.id, product.title, kind, release.version, channel)];
+      const item = newDownload(product.id, product.title, kind, release.version, channel);
+      return [...rest, resume ? { ...item, status: "queued" } : item];
     });
   }
 
@@ -692,6 +816,7 @@ export function App(): JSX.Element {
       fileName: artifact.name,
       kind: artifact.kind,
       commercialId: product.authenticatedDownload ? (product.entitlementIds[0] ?? undefined) : undefined,
+      resume: (queued?.downloaded ?? 0) > 0,
     })
       .then((result) => {
         if (result.action === "opened") {
@@ -724,14 +849,25 @@ export function App(): JSX.Element {
         setNotice(`Installed ${product.title} ${result.version}.`);
       })
       .catch((error: unknown) => {
+        const text = message(error);
+        if (text === "DOWNLOAD_PAUSED") {
+          setDownloads((previous) => pauseDownloadState(previous, startId));
+          setNotice(`Paused ${product.title}.`);
+          return;
+        }
+        if (text === "DOWNLOAD_CANCELLED") {
+          setDownloads((previous) => previous.filter((item) => item.id !== startId));
+          setNotice(`Cancelled ${product.title}.`);
+          return;
+        }
         setDownloads((previous) =>
           previous.map((item) =>
             item.id === startId
-              ? { ...item, status: "failed", error: message(error), finishedAt: Date.now() }
+              ? { ...item, status: "failed", error: text, finishedAt: Date.now() }
               : item,
           ),
         );
-        setNotice(message(error));
+        setNotice(text);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startId]);
@@ -909,6 +1045,8 @@ export function App(): JSX.Element {
       sizeText: desktop ? formatBytes(sizeBytes) : "Web",
       lastPlayed,
       playtime: playtime[product.id],
+      running: Boolean(playtime[product.id]?.running || runningIds.includes(product.id) || (desktop && runningIds.includes(desktop.id))),
+      favorite: preferences.favorites.includes(product.id),
       installedVersion,
       latestVersion: latest,
       updateAvailable,
@@ -977,6 +1115,14 @@ export function App(): JSX.Element {
   const selectedRow = gameId ? (allRows.find((row) => row.product.id === gameId) ?? null) : null;
   const running = activeDownloads(downloads);
   const showSignIn = ready && !session && !guest;
+  const quickGames = rows
+    .filter((row) => row.favorite || row.running || row.installedVersion !== null)
+    .slice(0, 4);
+  const installedCount = rows.filter((row) => row.installedVersion !== null).length;
+  const updatesCount = rows.filter((row) => row.updateAvailable).length;
+  const favoritesCount = rows.filter((row) => row.favorite).length;
+  const totalPlaytimeMs = rows.reduce((sum, row) => sum + (row.playtime?.milliseconds ?? 0), 0);
+  const runningTitles = rows.filter((row) => row.running).map((row) => row.title);
 
   const signedInAccountName = session?.username ?? null;
 
@@ -997,6 +1143,16 @@ export function App(): JSX.Element {
           } else {
             setGuest(false);
             setView("library");
+          }
+        }}
+        onOpenPalette={() => setPaletteOpen(true)}
+        quickGames={quickGames}
+        onQuickPlay={(row) => {
+          if (row.action.kind === "launch" || row.action.kind === "web") {
+            runAction(row);
+          } else {
+            setView("library");
+            setGameId(row.product.id);
           }
         }}
       />
@@ -1054,6 +1210,11 @@ export function App(): JSX.Element {
             )}
             account={session ? accountSummary(session.username, catalog, serverEntitlements, freeText) : null}
             libraryCount={rows.length}
+            installedCount={installedCount}
+            updatesCount={updatesCount}
+            favoritesCount={favoritesCount}
+            totalPlaytimeMs={totalPlaytimeMs}
+            onUpdateAll={handleUpdateAll}
             onPlay={(row) => (row.desktop ? void handleLaunch(row.desktop) : undefined)}
             onUpdate={(row) => runAction(row)}
             onOpenGame={(id) => {
@@ -1078,6 +1239,23 @@ export function App(): JSX.Element {
             capabilities={capabilities}
             platform={platform}
             busy={busy === selectedRow.desktop?.id}
+            launchArgs={selectedRow.desktop ? (preferences.launchArgs[selectedRow.desktop.id] ?? "") : ""}
+            onSaveLaunchArgs={async (value) => {
+              const targetId = selectedRow.desktop?.id;
+              if (!targetId) return;
+              const nextArgs = { ...preferences.launchArgs };
+              if (value.trim()) nextArgs[targetId] = value.trim();
+              else delete nextArgs[targetId];
+              await updatePreferences({ ...preferences, launchArgs: nextArgs });
+            }}
+            onToggleFavorite={() => void updatePreferences(toggleFavorite(preferences, selectedRow.product.id))}
+            onVerify={async () => {
+              const desktop = selectedRow.desktop;
+              if (!desktop) {
+                return { ok: false, status: "unsupported", checkedFiles: 0, totalBytes: 0, message: "Browser games do not need local verification." };
+              }
+              return verifyProduct(desktop.id, executableFor(desktop, platform));
+            }}
             onBack={() => setGameId(null)}
             onAction={() => runAction(selectedRow)}
             onWeb={() => void handleWeb(selectedRow.product)}
@@ -1122,6 +1300,8 @@ export function App(): JSX.Element {
             signedIn={session !== null}
             onSelect={(row) => setGameId(row.product.id)}
             onAction={runAction}
+            onToggleFavorite={(id) => void updatePreferences(toggleFavorite(preferences, id))}
+            onUpdateAll={handleUpdateAll}
             onSignIn={() => setGuest(false)}
           />
         ) : view === "store" ? (
@@ -1151,17 +1331,20 @@ export function App(): JSX.Element {
         ) : view === "downloads" ? (
           <DownloadsView
             items={downloads}
+            storage={storage}
+            bandwidthLimitBps={preferences.bandwidthLimitBps}
             capabilities={capabilities}
-            onCancelQueued={(id) =>
-              setDownloads((previous) => previous.filter((item) => !(item.id === id && item.status === "queued")))
-            }
-            onClearFinished={() =>
-              setDownloads((previous) => previous.filter((item) => item.status === "queued" || item.status === "running"))
-            }
+            onCancelQueued={handleCancelDownload}
+            onPauseActive={handlePauseDownload}
+            onResumePaused={handleResumeDownload}
+            onMoveUp={(id) => setDownloads((previous) => moveDownloadUp(previous, id))}
             onRetry={(id) => {
               const product = PRODUCTS_BY_ID.get(id);
               if (product) enqueueInstall(product, downloads.find((item) => item.id === id)?.channel);
             }}
+            onBandwidthChange={(bps) =>
+              void updatePreferences({ ...preferences, bandwidthLimitBps: bps })
+            }
             onOpenFolder={() => {
               void runBackend("Open folder", () => openInstallFolder(null));
             }}
@@ -1170,6 +1353,35 @@ export function App(): JSX.Element {
               const used = await setInstallRootSetting(path);
               setInstallRoot(used);
               return used;
+            }}
+          />
+        ) : view === "settings" ? (
+          <SettingsView
+            preferences={preferences}
+            installRoot={installRoot}
+            capabilities={capabilities}
+            platform={platform}
+            desktop={isDesktop()}
+            onUpdatePreferences={(next) => void updatePreferences(next)}
+            onSetInstallRoot={async (path) => {
+              const used = await setInstallRootSetting(path);
+              setInstallRoot(used);
+              return used;
+            }}
+            onOpenRootFolder={() => {
+              void runBackend("Open folder", () => openInstallFolder(null));
+            }}
+            onCheckUpdate={() => {
+              if (!isDesktop()) {
+                setNotice("Auto-update checks run in the desktop launcher.");
+                return;
+              }
+              void checkForUpdate()
+                .then((info) => {
+                  if (info) setUpdateInfo(info);
+                  else setNotice("Lakeside Launcher is up to date.");
+                })
+                .catch((error: unknown) => setNotice(message(error)));
             }}
           />
         ) : (
@@ -1198,11 +1410,37 @@ export function App(): JSX.Element {
         </div>
       ) : null}
 
+      <CommandPalette
+        open={paletteOpen}
+        rows={rows}
+        onClose={() => setPaletteOpen(false)}
+        onOpenGame={(id) => {
+          setView("library");
+          setGameId(id);
+        }}
+        onLaunchGame={runAction}
+        onView={(next) => {
+          setView(next);
+          setGameId(null);
+        }}
+        onTheme={(theme) => void updatePreferences({ ...preferences, theme })}
+      />
+
       <StatusBar
         items={downloads}
+        runningTitles={runningTitles}
+        bandwidthLimitBps={preferences.bandwidthLimitBps}
         onOpenDownloads={() => {
           setView("downloads");
           setGameId(null);
+        }}
+        onOpenSettings={() => {
+          setView("settings");
+          setGameId(null);
+        }}
+        onPauseResume={(id, paused) => {
+          if (paused) handleResumeDownload(id);
+          else handlePauseDownload(id);
         }}
       />
     </div>

@@ -85,11 +85,52 @@ pub fn record_played(app: &AppHandle, product_id: &str) {
 /// Applications, so the management commands are not offered there.
 #[tauri::command]
 pub fn launcher_capabilities() -> Vec<String> {
-    let mut list: Vec<&str> = Vec::new();
+    let mut list: Vec<&str> = vec![
+        "pause_download",
+        "cancel_download",
+        "set_bandwidth_limit",
+        "preferences",
+        "running_products",
+    ];
     if std::env::consts::OS == "windows" || std::env::consts::OS == "linux" {
-        list.extend(["install_details", "open_install_folder", "uninstall_product", "set_install_root"]);
+        list.extend([
+            "install_details",
+            "open_install_folder",
+            "uninstall_product",
+            "set_install_root",
+            "verify_product",
+            "storage_summary",
+        ]);
     }
     list.into_iter().map(str::to_string).collect()
+}
+
+#[tauri::command]
+pub async fn verify_product(
+    app: AppHandle,
+    product_id: String,
+    executable: Option<String>,
+) -> Result<manage::VerifyReport, String> {
+    if !manage::known_product(&product_id) {
+        return Err("Unknown product.".to_string());
+    }
+    let root = crate::install_root(&app);
+    let os = std::env::consts::OS.to_string();
+    let report = tauri::async_runtime::spawn_blocking(move || {
+        manage::verify_product_dir(&root, &product_id, executable.as_deref(), None, &os)
+    })
+    .await
+    .map_err(|error| format!("Could not check files: {error}"))?;
+    Ok(report)
+}
+
+#[tauri::command]
+pub async fn storage_summary(app: AppHandle) -> Result<Vec<manage::StorageEntry>, String> {
+    let root = crate::install_root(&app);
+    let os = std::env::consts::OS.to_string();
+    tauri::async_runtime::spawn_blocking(move || manage::storage_breakdown(&root, &os))
+        .await
+        .map_err(|error| format!("Could not read storage usage: {error}"))
 }
 
 // --------------------------------------------------------------- locations
@@ -353,6 +394,9 @@ fn windows_uninstall_entry(product_id: &str) -> Option<UninstallEntry> {
 pub async fn uninstall_product(app: AppHandle, product_id: String) -> Result<(), String> {
     if !manage::known_product(&product_id) {
         return Err("Unknown product.".to_string());
+    }
+    if crate::activity::is_running(&app, &product_id) {
+        return Err("Close the running game before uninstalling it.".to_string());
     }
     let os = std::env::consts::OS;
     if os != "windows" && os != "linux" {

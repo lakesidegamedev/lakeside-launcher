@@ -136,11 +136,19 @@ const has = (body, wanted) => body.includes(wanted.toLowerCase());
   check(has(body, "A House Divided") && has(body, "Margin of Victory"), "Library lists the games");
   await shot(page, "library");
 
+  // Toggle Library list view and back to grid.
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await page.waitForSelector(".library-table");
+  check(await page.locator(".library-table .library-game").count() >= 2, "Library list view renders rows");
+  await page.getByRole("button", { name: "Grid", exact: true }).click();
+  await page.waitForSelector(".library-grid");
+
   await page.getByRole("button", { name: "A House Divided", exact: true }).click();
   await page.waitForTimeout(300);
   body = await text(page);
   check(has(body, "Where you can play"), "Game page opens");
   check(/reinstall|open folder/.test(body), "Game page offers folder and reinstall controls");
+  check(has(body, "Verify files") && has(body, "Launch options"), "Game page shows verify and launch options");
   await shot(page, "game");
 
   await page.locator("nav.tabs .tab", { hasText: "Store" }).click();
@@ -152,8 +160,22 @@ const has = (body, wanted) => body.includes(wanted.toLowerCase());
 
   await page.locator("nav.tabs .tab", { hasText: "Downloads" }).click();
   await page.waitForTimeout(300);
-  check(has(await text(page), "Where files go"), "Downloads screen opens");
+  body = await text(page);
+  check(has(body, "Where files go"), "Downloads screen opens");
+  check(has(body, "Speed limit"), "Downloads shows bandwidth controls");
   await shot(page, "downloads");
+
+  await page.locator("nav.tabs .tab", { hasText: "Settings" }).click();
+  await page.waitForTimeout(300);
+  body = await text(page);
+  check(has(body, "Midnight Lake") && has(body, "Daybreak"), "Settings screen opens with themes");
+  await shot(page, "settings");
+
+  await page.keyboard.press("Control+k");
+  await page.waitForSelector(".palette");
+  check(await page.locator(".palette-item").count() >= 3, "Command palette opens with Ctrl+K");
+  await shot(page, "palette");
+  await page.keyboard.press("Escape");
 
   await page.locator("button.acct").click();
   await page.waitForTimeout(300);

@@ -3,6 +3,9 @@
 // Tauri and no network, so they are unit tested on any host. Nothing here reads
 // or deletes saves: saves live outside every folder this module can name.
 
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 /// Products the launcher knows how to manage. Every command checks this first.
@@ -131,10 +134,28 @@ fn is_windows_absolute(raw: &str) -> bool {
         && (bytes[2] == b'\\' || bytes[2] == b'/')
 }
 
-/// Total size of the files under `dir`, without following links. Stops counting
-/// after `max_entries` so a huge or hostile tree cannot stall the launcher.
-pub fn dir_size(dir: &Path, max_entries: usize) -> u64 {
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifyReport {
+    pub ok: bool,
+    pub status: String,
+    pub checked_files: usize,
+    pub total_bytes: u64,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageEntry {
+    pub product_id: String,
+    pub bytes: u64,
+    pub files: usize,
+    pub path: String,
+}
+
+fn dir_stats(dir: &Path, max_entries: usize) -> (u64, usize) {
     let mut total = 0u64;
+    let mut files = 0usize;
     let mut seen = 0usize;
     let mut stack = vec![dir.to_path_buf()];
     while let Some(current) = stack.pop() {
@@ -144,7 +165,7 @@ pub fn dir_size(dir: &Path, max_entries: usize) -> u64 {
         for entry in entries.flatten() {
             seen += 1;
             if seen > max_entries {
-                return total;
+                return (total, files);
             }
             let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
                 continue;
@@ -155,11 +176,160 @@ pub fn dir_size(dir: &Path, max_entries: usize) -> u64 {
             if meta.is_dir() {
                 stack.push(entry.path());
             } else {
+                files += 1;
                 total = total.saturating_add(meta.len());
             }
         }
     }
-    total
+    (total, files)
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut file = std::fs::File::open(path).map_err(|_| "Could not open file to check.".to_string())?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file
+            .read(&mut buf)
+            .map_err(|_| "Could not read file to check.".to_string())?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Checks an installed product folder for containment, non-empty files,
+/// executable presence, and optional SHA-256 match on a single-file binary.
+pub fn verify_product_dir(
+    root: &Path,
+    product_id: &str,
+    executable_rel: Option<&str>,
+    expected_sha256: Option<&str>,
+    os: &str,
+) -> VerifyReport {
+    let dir = match product_dir(root, product_id, os) {
+        Ok(dir) => dir,
+        Err(message) => {
+            return VerifyReport {
+                ok: false,
+                status: "missing".to_string(),
+                checked_files: 0,
+                total_bytes: 0,
+                message,
+            };
+        }
+    };
+    let (total_bytes, checked_files) = dir_stats(&dir, 50_000);
+    if checked_files == 0 || total_bytes == 0 {
+        return VerifyReport {
+            ok: false,
+            status: "empty".to_string(),
+            checked_files,
+            total_bytes,
+            message: "The install folder is empty. Try reinstalling this game.".to_string(),
+        };
+    }
+    if let Some(rel) = executable_rel {
+        let canonical_root = match root.canonicalize() {
+            Ok(p) => p,
+            Err(_) => {
+                return VerifyReport {
+                    ok: false,
+                    status: "missing".to_string(),
+                    checked_files,
+                    total_bytes,
+                    message: "The install folder could not be found.".to_string(),
+                };
+            }
+        };
+        let target = canonical_root.join(rel);
+        let Ok(canonical_exe) = target.canonicalize() else {
+            return VerifyReport {
+                ok: false,
+                status: "missing_executable".to_string(),
+                checked_files,
+                total_bytes,
+                message: "The game executable is missing. Try reinstalling.".to_string(),
+            };
+        };
+        if strictly_inside(&canonical_root, &canonical_exe).is_err() || !canonical_exe.is_file() {
+            return VerifyReport {
+                ok: false,
+                status: "missing_executable".to_string(),
+                checked_files,
+                total_bytes,
+                message: "The game executable is missing or invalid. Try reinstalling.".to_string(),
+            };
+        }
+        let size = std::fs::metadata(&canonical_exe).map(|m| m.len()).unwrap_or(0);
+        if size == 0 {
+            return VerifyReport {
+                ok: false,
+                status: "corrupt".to_string(),
+                checked_files,
+                total_bytes,
+                message: "The game executable is empty. Try reinstalling.".to_string(),
+            };
+        }
+        if let Some(expected) = expected_sha256.filter(|s| s.len() == 64) {
+            match sha256_file(&canonical_exe) {
+                Ok(actual) if actual.eq_ignore_ascii_case(expected) => {}
+                Ok(_) => {
+                    return VerifyReport {
+                        ok: false,
+                        status: "checksum_mismatch".to_string(),
+                        checked_files,
+                        total_bytes,
+                        message: "The installed binary did not match the expected checksum.".to_string(),
+                    };
+                }
+                Err(message) => {
+                    return VerifyReport {
+                        ok: false,
+                        status: "error".to_string(),
+                        checked_files,
+                        total_bytes,
+                        message,
+                    };
+                }
+            }
+        }
+    }
+    VerifyReport {
+        ok: true,
+        status: "verified".to_string(),
+        checked_files,
+        total_bytes,
+        message: format!("All {checked_files} file{} look healthy.", if checked_files == 1 { "" } else { "s" }),
+    }
+}
+
+/// Reports disk usage for every known installed product under `root`.
+pub fn storage_breakdown(root: &Path, os: &str) -> Vec<StorageEntry> {
+    let mut entries = Vec::new();
+    for id in PRODUCT_IDS {
+        if let Ok(dir) = product_dir(root, id, os) {
+            let (bytes, files) = dir_stats(&dir, 50_000);
+            if files > 0 || bytes > 0 {
+                entries.push(StorageEntry {
+                    product_id: (*id).to_string(),
+                    bytes,
+                    files,
+                    path: dir.display().to_string(),
+                });
+            }
+        }
+    }
+    entries.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    entries
+}
+
+/// Total size of the files under `dir`, without following links. Stops counting
+/// after `max_entries` so a huge or hostile tree cannot stall the launcher.
+pub fn dir_size(dir: &Path, max_entries: usize) -> u64 {
+    dir_stats(dir, max_entries).0
 }
 
 /// Free bytes from `df -Pk <path>` output: last line, fourth column, in KiB.
@@ -254,6 +424,30 @@ mod tests {
         assert!(!known_product(""));
         assert!(!known_product("electioneer"));
         assert!(known_product("grand-century-desktop"));
+    }
+
+    #[test]
+    fn verify_and_storage_breakdown_work_on_real_dirs() {
+        let root = scratch("verify-storage");
+        let dir = root.join("UrbanSprawl");
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("urban-sprawl.AppImage");
+        std::fs::write(&exe, b"binary-content-123").unwrap();
+
+        let report = verify_product_dir(&root, "urban-sprawl", Some("UrbanSprawl/urban-sprawl.AppImage"), None, "linux");
+        assert!(report.ok);
+        assert_eq!(report.checked_files, 1);
+        assert_eq!(report.total_bytes, 18);
+
+        let missing = verify_product_dir(&root, "urban-sprawl", Some("UrbanSprawl/missing.AppImage"), None, "linux");
+        assert!(!missing.ok);
+        assert_eq!(missing.status, "missing_executable");
+
+        let usage = storage_breakdown(&root, "linux");
+        assert_eq!(usage.len(), 1);
+        assert_eq!(usage[0].product_id, "urban-sprawl");
+        assert_eq!(usage[0].bytes, 18);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Visual and UX overhaul across Home, Library, Game pages, Store, Downloads, Account, and a new Settings screen. Three selectable themes (Midnight Lake, Obsidian, Daybreak), layered translucent glass surfaces, ambient gradients, per-game accent glows, crisp navigation icons, and full reduced-motion support.
+- Command Palette (`Ctrl+K` / `Cmd+K`) to jump to any game, launch directly, switch tabs, or change themes from the keyboard.
+- Quick launch pinned/installed games in the navigation rail with live Running status indicators, plus running-game guards that prevent modifying or uninstalling a game while it is open.
+- Home adds a Studio Snapshot bar (installed count, total playtime, favorites, and Update all) alongside redesigned Jump back in cards and patch-note feed cards.
+- Library adds Grid (poster cards) and List (table) layout toggle, Favorites filter and stars, sorting by recently played, name, or playtime, and an Update all action.
+- Game pages add an atmospheric blurred hero banner, segmented achievement filters with completion bar, timeline patch notes, one-click Verify files with integrity reporting, and validated per-game Launch options.
+- Downloads adds a live SVG throughput sparkline, pause and resume via HTTP Range requests (with full SHA-256 verification before install), cancel active transfers, queue reordering (`Move up`), configurable bandwidth speed limits, and a stacked per-game storage usage overview.
+- Store elevates games into rich artwork cards and presents supporter tiers side by side while preserving free-access pricing rules.
+
 ## 0.9.0
 
 - Game pages show Full and Preview builds when both are available for your system. Install either from a single page, including on a fresh setup, and switch back to Full whenever it is available.

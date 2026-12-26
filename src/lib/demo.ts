@@ -93,6 +93,9 @@ export const DEMO_DOWNLOADS: DownloadItem[] = [
     downloaded: 54 * 1024 * 1024,
     total: 87619097,
     speed: 8.4 * 1024 * 1024,
+    speedHistory: [
+      3.1, 4.4, 5.2, 6.8, 7.1, 6.4, 7.8, 8.9, 9.2, 8.6, 8.0, 8.7, 9.4, 8.5, 8.1, 8.4,
+    ].map((mb) => mb * 1024 * 1024),
     sampleAt: null,
     error: null,
     finishedAt: null,
