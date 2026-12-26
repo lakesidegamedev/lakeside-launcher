@@ -96,6 +96,7 @@ import { StoreView } from "./components/StoreView";
 import { DownloadsView } from "./components/DownloadsView";
 import { SettingsView } from "./components/SettingsView";
 import { CommandPalette } from "./components/CommandPalette";
+import { ShortcutsModal } from "./components/ShortcutsModal";
 import { AccountView } from "./components/AccountView";
 import { SignInView } from "./components/SignInView";
 import { StatusBar } from "./components/StatusBar";
@@ -192,6 +193,7 @@ export function App(): JSX.Element {
       : [],
   );
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // Free weekend: while the studio switch is on, signed-in players can install and play paid games.
   const freeNow = session ? freeAccess : FREE_ACCESS_OFF;
   const freeText = freeUntilText(freeNow, new Date(), language);
@@ -330,11 +332,26 @@ export function App(): JSX.Element {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing = Boolean(target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable));
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
+        setShortcutsOpen(false);
         setPaletteOpen((open) => !open);
       } else if (event.key === "Escape") {
         setPaletteOpen(false);
+        setShortcutsOpen(false);
+      } else if (!typing && event.key === "?") {
+        event.preventDefault();
+        setPaletteOpen(false);
+        setShortcutsOpen((open) => !open);
+      } else if (!typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const map: Record<string, View> = { "1": "home", "2": "library", "3": "store", "4": "downloads", "5": "settings" };
+        const next = map[event.key];
+        if (next) {
+          setView(next);
+          setGameId(null);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1466,6 +1483,8 @@ export function App(): JSX.Element {
         }}
         onTheme={(theme) => void updatePreferences({ ...preferences, theme })}
       />
+
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       <StatusBar
         items={downloads}

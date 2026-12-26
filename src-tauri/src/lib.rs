@@ -18,6 +18,7 @@ pub use installer::{
 };
 mod manage;
 mod prefs;
+mod saves;
 mod shell;
 
 use std::collections::HashMap;
@@ -2138,7 +2139,11 @@ pub fn run() {
             shell::get_install_root,
             shell::set_install_root,
             shell::fetch_home_feed,
-            shell::free_access_status
+            shell::free_access_status,
+            saves::list_save_backups,
+            saves::create_save_backup,
+            saves::restore_save_backup,
+            saves::delete_save_backup
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Lakeside launcher")
