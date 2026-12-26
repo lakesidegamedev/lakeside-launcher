@@ -418,6 +418,12 @@ mod tests {
     fn only_catalog_products_are_known() {
         assert!(known_product("corporate-warfare"));
         assert!(known_product("urban-sprawl"));
+        assert_eq!(product_dir_relative("urban-sprawl", "windows"), Some("Programs/Urban Sprawl"));
+        assert_eq!(product_dir_relative("urban-sprawl", "linux"), Some("UrbanSprawl"));
+        assert!(!known_product("../etc"));
+        assert!(!known_product(""));
+        assert!(!known_product("electioneer"));
+        assert!(known_product("grand-century-desktop"));
     }
 
     #[test]
@@ -442,13 +448,6 @@ mod tests {
         assert_eq!(usage[0].product_id, "urban-sprawl");
         assert_eq!(usage[0].bytes, 18);
         let _ = std::fs::remove_dir_all(&root);
-    }
-        assert_eq!(product_dir_relative("urban-sprawl", "windows"), Some("Programs/Urban Sprawl"));
-        assert_eq!(product_dir_relative("urban-sprawl", "linux"), Some("UrbanSprawl"));
-        assert!(!known_product("../etc"));
-        assert!(!known_product(""));
-        assert!(!known_product("electioneer"));
-        assert!(known_product("grand-century-desktop"));
     }
 
     #[test]
