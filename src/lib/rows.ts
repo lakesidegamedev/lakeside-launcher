@@ -16,6 +16,8 @@ export interface GameRow {
   sizeText: string;
   lastPlayed: string;
   playtime?: Playtime;
+  running?: boolean;
+  favorite?: boolean;
   installedVersion: string | null;
   latestVersion: string | null;
   updateAvailable: boolean;

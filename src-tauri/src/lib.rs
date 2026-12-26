@@ -1,4 +1,5 @@
 mod activity;
+mod downloads;
 // Lakeside launcher backend.
 //
 // Security posture:
@@ -16,6 +17,7 @@ pub use installer::{
     account_release_url, download_platform, parse_account_release, AccountFile, AccountRelease, BuildChannel,
 };
 mod manage;
+mod prefs;
 mod shell;
 
 use std::collections::HashMap;
@@ -538,10 +540,12 @@ async fn spawn_game(
         None => None,
     };
     let path = activity::achievement_path(app, product_id);
+    let extra_args = prefs::launch_args_for(app, product_id);
     let child = start_game_process(
         binary,
         handoff_client_id.map(|_| code.flatten()),
         path.as_deref(),
+        &extra_args,
     )?;
     activity::watch_process(app, product_id, child);
     Ok(())
@@ -550,13 +554,14 @@ async fn spawn_game(
 /// Start the binary detached. `handoff` is None for a game that did not opt in;
 /// Some(code) gives it the launcher environment, with the code when signed in.
 pub fn spawn_game_process(binary: &Path, handoff: Option<Option<String>>) -> Result<u32, String> {
-    start_game_process(binary, handoff, None).map(|child| child.id())
+    start_game_process(binary, handoff, None, &[]).map(|child| child.id())
 }
 
 fn start_game_process(
     binary: &Path,
     handoff: Option<Option<String>>,
     achievement_path: Option<&Path>,
+    extra_args: &[String],
 ) -> Result<std::process::Child, String> {
     let working_dir = binary
         .parent()
@@ -565,6 +570,9 @@ fn start_game_process(
 
     let mut command = std::process::Command::new(binary);
     command.current_dir(working_dir);
+    if !extra_args.is_empty() {
+        command.args(extra_args);
+    }
     command.stdin(std::process::Stdio::null());
     command.stdout(std::process::Stdio::null());
     command.stderr(std::process::Stdio::null());
@@ -987,10 +995,21 @@ async fn download_to_file<F>(
     source: &DownloadSource,
     destination: &Path,
     on_progress: &F,
+    control: Option<&downloads::DownloadControl>,
+    flags: Option<&downloads::TransferFlags>,
+    allow_resume: bool,
 ) -> Result<String, String>
 where
     F: Fn(u64, Option<u64>) + Send,
 {
+    let part = downloads::part_path(destination);
+    let existing = if allow_resume {
+        tokio::fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0)
+    } else {
+        0
+    };
+    let range_header = downloads::resume_header(existing);
+
     let mut response = match source {
         DownloadSource::Url(url) => {
             let parsed = validate_url(url, DOWNLOAD_HOSTS)?;
@@ -999,8 +1018,11 @@ where
                 .timeout(Duration::from_secs(900))
                 .build()
                 .map_err(|error| format!("Could not build the download client: {error}"))?;
-            let response = client
-                .get(parsed)
+            let mut request = client.get(parsed);
+            if let Some(range) = range_header.as_deref() {
+                request = request.header(reqwest::header::RANGE, range);
+            }
+            let response = request
                 .send()
                 .await
                 .map_err(|error| format!("Could not download the game: {error}"))?
@@ -1052,8 +1074,11 @@ where
                 .to_string();
             let target =
                 installer::resolve_redirect(&endpoint_url, &location, DOWNLOAD_HOSTS, validate_url)?;
-            client
-                .get(target)
+            let mut request = client.get(target);
+            if let Some(range) = range_header.as_deref() {
+                request = request.header(reqwest::header::RANGE, range);
+            }
+            request
                 .send()
                 .await
                 .map_err(|error| format!("Could not download the game: {error}"))?
@@ -1062,40 +1087,99 @@ where
         }
     };
 
-    let total = response.content_length();
+    let resumed = existing > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+    let base_offset = if resumed { existing } else { 0 };
+    let total = response.content_length().map(|len| len + base_offset);
     if let Some(parent) = destination.parent() {
         tokio::fs::create_dir_all(parent)
             .await
             .map_err(|error| format!("Could not create the download directory: {error}"))?;
     }
-    let mut file = tokio::fs::File::create(destination)
-        .await
-        .map_err(|error| format!("Could not write the download: {error}"))?;
+    let mut file = if resumed {
+        tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(&part)
+            .await
+            .map_err(|error| format!("Could not resume the download: {error}"))?
+    } else {
+        tokio::fs::File::create(&part)
+            .await
+            .map_err(|error| format!("Could not write the download: {error}"))?
+    };
 
-    let mut hasher = Sha256::new();
-    let mut downloaded: u64 = 0;
+    let mut downloaded: u64 = base_offset;
+    let window_start = Instant::now();
+    let mut window_bytes: u64 = 0;
+    if resumed {
+        on_progress(downloaded, total);
+    }
     while let Some(chunk) = response
         .chunk()
         .await
         .map_err(|error| format!("Game download stopped: {error}"))?
     {
+        if let Some(active) = flags {
+            if active.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                drop(file);
+                let _ = tokio::fs::remove_file(&part).await;
+                return Err(downloads::CANCELLED_ERROR.to_string());
+            }
+            if active.pause.load(std::sync::atomic::Ordering::Relaxed) {
+                file.flush().await.ok();
+                return Err(downloads::PAUSED_ERROR.to_string());
+            }
+        }
         file.write_all(&chunk)
             .await
             .map_err(|error| format!("Could not write the download: {error}"))?;
-        hasher.update(&chunk);
         downloaded += chunk.len() as u64;
+        window_bytes += chunk.len() as u64;
         on_progress(downloaded, total);
+
+        if let Some(ctrl) = control {
+            let delay = downloads::throttle_delay(
+                window_bytes,
+                ctrl.bandwidth_limit(),
+                window_start.elapsed(),
+            );
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+        }
     }
     file.flush()
         .await
         .map_err(|error| format!("Could not finish the download: {error}"))?;
     drop(file);
+    tokio::fs::rename(&part, destination)
+        .await
+        .map_err(|error| format!("Could not finalize the download: {error}"))?;
 
-    Ok(hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    // Hash the complete file on disk so resumed downloads are always verified end-to-end.
+    let hash_path = destination.to_path_buf();
+    let digest = tokio::task::spawn_blocking(move || -> Result<String, String> {
+        let mut reader = std::fs::File::open(&hash_path)
+            .map_err(|error| format!("Could not verify the download: {error}"))?;
+        let mut hasher = Sha256::new();
+        let mut buffer = [0u8; 64 * 1024];
+        loop {
+            let count = reader
+                .read(&mut buffer)
+                .map_err(|error| format!("Could not verify the download: {error}"))?;
+            if count == 0 {
+                break;
+            }
+            hasher.update(&buffer[..count]);
+        }
+        Ok(hasher
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect())
+    })
+    .await
+    .map_err(|error| format!("Could not verify the download: {error}"))??;
+    Ok(digest)
 }
 
 fn valid_sha256(value: &str) -> bool {
@@ -1116,6 +1200,41 @@ pub async fn install_artifact<F>(
     kind: &str,
     installed_version: Option<&str>,
     on_progress: F,
+) -> Result<InstallResult, String>
+where
+    F: Fn(u64, Option<u64>) + Send,
+{
+    install_artifact_controlled(
+        install_root,
+        product_id,
+        version,
+        source,
+        sha256,
+        file_name,
+        kind,
+        installed_version,
+        on_progress,
+        None,
+        None,
+        false,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn install_artifact_controlled<F>(
+    install_root: PathBuf,
+    product_id: &str,
+    version: &str,
+    source: DownloadSource,
+    sha256: &str,
+    file_name: &str,
+    kind: &str,
+    installed_version: Option<&str>,
+    on_progress: F,
+    control: Option<&downloads::DownloadControl>,
+    flags: Option<&downloads::TransferFlags>,
+    allow_resume: bool,
 ) -> Result<InstallResult, String>
 where
     F: Fn(u64, Option<u64>) + Send,
@@ -1172,9 +1291,13 @@ where
         std::env::temp_dir().join("lakeside-launcher-downloads")
     };
     let destination = directory.join(&safe_name);
-    let actual = match download_to_file(&source, &destination, &on_progress).await {
+    let actual = match download_to_file(&source, &destination, &on_progress, control, flags, allow_resume).await {
         Ok(actual) => actual,
+        Err(error) if error == downloads::PAUSED_ERROR => {
+            return Err(error);
+        }
         Err(error) => {
+            let _ = tokio::fs::remove_file(downloads::part_path(&destination)).await;
             let _ = tokio::fs::remove_file(&destination).await;
             return Err(error);
         }
@@ -1497,9 +1620,34 @@ async fn account_release(
 }
 
 #[tauri::command]
+fn pause_download(
+    control: tauri::State<'_, downloads::DownloadControl>,
+    product_id: String,
+) -> bool {
+    control.request_pause(&product_id)
+}
+
+#[tauri::command]
+fn cancel_download(
+    control: tauri::State<'_, downloads::DownloadControl>,
+    product_id: String,
+) -> bool {
+    control.request_cancel(&product_id)
+}
+
+#[tauri::command]
+fn set_bandwidth_limit(
+    control: tauri::State<'_, downloads::DownloadControl>,
+    bytes_per_sec: u64,
+) {
+    control.set_bandwidth_limit(bytes_per_sec.min(1_000_000_000));
+}
+
+#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn install_release(
     app: AppHandle,
+    control: tauri::State<'_, downloads::DownloadControl>,
     product_id: String,
     version: String,
     url: String,
@@ -1509,7 +1657,11 @@ async fn install_release(
     commercial_id: Option<String>,
     package: Option<String>,
     channel: Option<installer::BuildChannel>,
+    resume: Option<bool>,
 ) -> Result<InstallResult, String> {
+    if activity::is_running(&app, &product_id) {
+        return Err("Close the running game before updating or reinstalling it.".to_string());
+    }
     let channel = channel.unwrap_or_default();
     let (source, version, sha256, file_name, kind) = match commercial_id {
         Some(commercial_id) => {
@@ -1555,7 +1707,8 @@ async fn install_release(
 
     let progress_app = app.clone();
     let progress_product = product_id.clone();
-    let result = install_artifact(
+    let flags = control.begin(&product_id);
+    let result = install_artifact_controlled(
         install_root(&app),
         &product_id,
         &version,
@@ -1574,8 +1727,13 @@ async fn install_release(
                 },
             );
         },
+        Some(control.inner()),
+        Some(&flags),
+        resume.unwrap_or(false),
     )
-    .await?;
+    .await;
+    control.finish(&product_id);
+    let result = result?;
 
     if !result.executable.is_empty() {
         let _ = record_install(&app, &product_id, &result.version, &result.executable);
@@ -1895,6 +2053,9 @@ pub fn run() {
     if headless_update {
         builder = builder.setup(|app| {
             activity::setup(app.handle());
+            let ctrl = downloads::DownloadControl::default();
+            ctrl.set_bandwidth_limit(prefs::read_preferences(app.handle()).bandwidth_limit_bps);
+            app.manage(ctrl);
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 use tauri_plugin_updater::UpdaterExt;
@@ -1933,6 +2094,9 @@ pub fn run() {
     if !headless_update {
         builder = builder.setup(|app| {
             activity::setup(app.handle());
+            let ctrl = downloads::DownloadControl::default();
+            ctrl.set_bandwidth_limit(prefs::read_preferences(app.handle()).bandwidth_limit_bps);
+            app.manage(ctrl);
             Ok(())
         });
     }
@@ -1940,6 +2104,7 @@ pub fn run() {
     builder
         .invoke_handler(tauri::generate_handler![
             activity::playtime,
+            activity::running_products,
             activity::local_achievements,
             activity::ahd_achievements,
             launch_product,
@@ -1952,6 +2117,9 @@ pub fn run() {
             account_release,
             is_installed,
             install_release,
+            pause_download,
+            cancel_download,
+            set_bandwidth_limit,
             installed_products,
             platform_session,
             platform_exchange,
@@ -1959,10 +2127,14 @@ pub fn run() {
             platform_sign_out,
             fetch_live_catalog,
             patch_notes,
+            prefs::get_preferences,
+            prefs::save_preferences,
             shell::launcher_capabilities,
             shell::install_details,
             shell::open_install_folder,
             shell::uninstall_product,
+            shell::verify_product,
+            shell::storage_summary,
             shell::get_install_root,
             shell::set_install_root,
             shell::fetch_home_feed,

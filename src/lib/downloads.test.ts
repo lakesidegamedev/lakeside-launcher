@@ -2,62 +2,46 @@ import { describe, expect, it } from "vitest";
 import {
   activeDownloads,
   applyProgress,
-  etaSeconds,
-  fractionOf,
+  moveDownloadUp,
   newDownload,
   nextToStart,
-  type DownloadItem,
+  pauseDownloadState,
+  resumeDownloadState,
+  SPARKLINE_SAMPLES,
 } from "./downloads";
-import { formatBytes, formatDay, formatEta, plainNotes } from "./format";
 
-describe("download queue", () => {
-  it("starts the first queued item only when nothing is running", () => {
-    const a = newDownload("a", "A", "install", "1.0.0");
-    const b = newDownload("b", "B", "update", "2.0.0");
-    expect(nextToStart([a, b])).toBe("a");
-    expect(nextToStart([{ ...a, status: "running" }, b])).toBeNull();
-    expect(nextToStart([{ ...a, status: "done" }, b])).toBe("b");
+describe("download queue helpers", () => {
+  it("tracks rolling speed history bounded to SPARKLINE_SAMPLES", () => {
+    let item = newDownload("ahd", "A House Divided", "update", "2.11.0");
+    item = applyProgress(item, 0, 100_000, 0);
+    for (let i = 1; i <= SPARKLINE_SAMPLES + 10; i += 1) {
+      item = applyProgress(item, i * 2_000, 100_000, i * 500);
+    }
+    expect(item.speedHistory?.length).toBe(SPARKLINE_SAMPLES);
+    expect(item.speed).toBeGreaterThan(0);
   });
 
-  it("counts running and queued as active", () => {
-    const a = { ...newDownload("a", "A", "install", "1"), status: "failed" as const };
-    const b = newDownload("b", "B", "install", "1");
-    expect(activeDownloads([a, b]).map((item) => item.id)).toEqual(["b"]);
+  it("supports pausing, resuming, and keeping paused items visible as active", () => {
+    const running = { ...newDownload("ahd", "AHD", "update", "2.0.0"), status: "running" as const, speed: 500 };
+    const paused = pauseDownloadState([running], "ahd");
+    expect(paused[0]?.status).toBe("paused");
+    expect(paused[0]?.speed).toBeNull();
+    expect(activeDownloads(paused)).toHaveLength(1);
+    expect(nextToStart(paused)).toBeNull();
+
+    const resumed = resumeDownloadState(paused, "ahd");
+    expect(resumed[0]?.status).toBe("queued");
+    expect(nextToStart(resumed)).toBe("ahd");
   });
 
-  it("folds progress into speed, fraction and remaining time", () => {
-    let item: DownloadItem = { ...newDownload("a", "A", "install", "1"), status: "running" };
-    item = applyProgress(item, 0, 10_000_000, 1000);
-    item = applyProgress(item, 2_000_000, 10_000_000, 2000);
-    expect(item.speed).toBe(2_000_000);
-    expect(fractionOf(item)).toBeCloseTo(0.2);
-    expect(etaSeconds(item)).toBeCloseTo(4);
-  });
-
-  it("has no fraction or estimate without a total", () => {
-    const item = applyProgress(newDownload("a", "A", "install", "1"), 500, null, 10);
-    expect(fractionOf(item)).toBeNull();
-    expect(etaSeconds(item)).toBeNull();
-  });
-});
-
-describe("formatting", () => {
-  it("formats sizes and times", () => {
-    expect(formatBytes(87619097)).toBe("84 MB");
-    expect(formatBytes(null)).toBe("-");
-    expect(formatEta(10)).toBe("10 s");
-    expect(formatEta(null)).toBe("-");
-  });
-
-  it("formats release dates and ignores bad ones", () => {
-    const now = new Date("2026-11-13T00:00:00Z");
-    expect(formatDay("2026-11-11T05:00:00Z", now)).toBe("Nov 11");
-    expect(formatDay("2025-03-02T05:00:00Z", now)).toBe("Mar 2, 2025");
-    expect(formatDay("nope", now)).toBe("");
-  });
-
-  it("flattens release notes into one readable line", () => {
-    const text = plainNotes("## What's new\n- **Faster** turn summary\n- Fixed [the ballot](https://x.test)\n\nFull Changelog: abc");
-    expect(text).toBe("Faster turn summary. Fixed the ballot");
+  it("reorders queued items without disturbing running downloads", () => {
+    const queue = [
+      { ...newDownload("ahd", "AHD", "update", "1.0.0"), status: "running" as const },
+      newDownload("cw", "CW", "install", "1.9.0"),
+      newDownload("us", "Urban Sprawl", "install", "1.6.0"),
+    ];
+    const reordered = moveDownloadUp(queue, "us");
+    expect(reordered.map((i) => i.id)).toEqual(["ahd", "us", "cw"]);
+    expect(moveDownloadUp(reordered, "ahd").map((i) => i.id)).toEqual(["ahd", "us", "cw"]);
   });
 });

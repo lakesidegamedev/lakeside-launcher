@@ -4,6 +4,7 @@ import type { ActionType, HomeFeed, PlayerState } from "./home/slides";
 import type { FreeAccess } from "../lib/freeAccess";
 import { gameKeyForRow, lastPlayedText, type AccountSummary, type ContinueEntry, type RecentUpdate } from "../lib/home";
 import type { GameRow } from "../lib/rows";
+import { playtimeText } from "./GameActivity";
 
 interface Props {
   feed: HomeFeed | null;
@@ -14,6 +15,11 @@ interface Props {
   recent: readonly RecentUpdate[];
   account: AccountSummary | null;
   libraryCount: number;
+  installedCount: number;
+  updatesCount: number;
+  favoritesCount: number;
+  totalPlaytimeMs: number;
+  onUpdateAll: () => void;
   onPlay: (row: GameRow) => void;
   onUpdate: (row: GameRow) => void;
   onOpenGame: (id: string) => void;
@@ -27,6 +33,11 @@ function shortDate(iso: string | null): string {
   return Number.isNaN(time) ? "" : new Date(time).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
+function totalPlaytimeLabel(ms: number): string {
+  if (ms <= 0) return "0 min";
+  return playtimeText({ milliseconds: ms, lastPlayedAt: 0, running: false });
+}
+
 const accent = (game: string | null): string => (game ? `${game}c` : "lkc");
 
 export function HomeView({
@@ -38,6 +49,11 @@ export function HomeView({
   recent,
   account,
   libraryCount,
+  installedCount,
+  updatesCount,
+  favoritesCount,
+  totalPlaytimeMs,
+  onUpdateAll,
   onPlay,
   onUpdate,
   onOpenGame,
@@ -49,6 +65,35 @@ export function HomeView({
       <HomeShowcase feed={feed} player={player} freeAccess={freeAccess} onAction={onSlideAction} />
 
       <div className="below">
+        <div className="studio-snapshot" aria-label="Studio summary">
+          <div className="snap-card">
+            <small>Installed</small>
+            <strong>{installedCount}</strong>
+            <span>of {libraryCount} games</span>
+          </div>
+          <div className="snap-card">
+            <small>Total playtime</small>
+            <strong>{totalPlaytimeLabel(totalPlaytimeMs)}</strong>
+            <span>tracked on this device</span>
+          </div>
+          <div className="snap-card">
+            <small>Favorites</small>
+            <strong>{favoritesCount}</strong>
+            <span>pinned for quick launch</span>
+          </div>
+          <div className={updatesCount > 0 ? "snap-card warn" : "snap-card ok"}>
+            <small>Updates</small>
+            <strong>{updatesCount > 0 ? `${updatesCount} ready` : "All current"}</strong>
+            {updatesCount > 0 ? (
+              <button type="button" className="btn p sm" onClick={onUpdateAll}>
+                Update all
+              </button>
+            ) : (
+              <span>every game up to date</span>
+            )}
+          </div>
+        </div>
+
         <div>
           <h2>
             Jump back in
@@ -63,9 +108,15 @@ export function HomeView({
                 const art = (game ? KEY_ART[game] : undefined) ?? row.product.art;
                 return (
                   <div className={`jt ${accent(game)}`} key={row.product.id}>
-                    <div className="jart" style={art ? { backgroundImage: `url(${JSON.stringify(art)})`, backgroundPosition: "58% 45%" } : undefined} />
+                    <div
+                      className="jart"
+                      style={art ? { backgroundImage: `url(${JSON.stringify(art)})`, backgroundPosition: "58% 45%" } : undefined}
+                    />
                     <button type="button" className="jopen" onClick={() => onOpenGame(row.product.id)}>
-                      <b>{row.title}</b>
+                      <span className="jtitle-row">
+                        <b>{row.title}</b>
+                        {row.running ? <span className="live-pill"><i className="pulse-dot" />Running</span> : null}
+                      </span>
                       <small>
                         {playedAt ? (
                           <>
@@ -74,6 +125,7 @@ export function HomeView({
                         ) : (
                           "Not played yet"
                         )}
+                        {row.playtime ? ` · ${playtimeText(row.playtime)}` : ""}
                       </small>
                       <small>
                         {row.updateAvailable && row.latestVersion ? (
@@ -107,28 +159,29 @@ export function HomeView({
           <div>
             <h2>What changed</h2>
             {recent.length > 0 ? (
-              <table className="feed">
-                <tbody>
-                  {recent.map((entry) => {
-                    const game = gameKeyForRow(entry.id);
-                    return (
-                      <tr key={entry.id} className={accent(game)}>
-                        <td>
-                          <button type="button" className="g2" onClick={() => onOpenGame(entry.id)}>
-                            <span className="dot" />
-                            {entry.title}
-                          </button>
-                        </td>
-                        <td>
-                          <span className="tag">{entry.version.replace(/^v/i, "").replace(/\.0$/, "")}</span>
-                        </td>
-                        <td className="s">{entry.summary}</td>
-                        <td className="d">{shortDate(entry.publishedAt)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <div className="feed-cards">
+                {recent.map((entry) => {
+                  const game = gameKeyForRow(entry.id);
+                  return (
+                    <button
+                      type="button"
+                      key={entry.id}
+                      className={`feed-card ${accent(game)}`}
+                      onClick={() => onOpenGame(entry.id)}
+                    >
+                      <span className="feed-top">
+                        <span className="g2">
+                          <span className="dot" />
+                          {entry.title}
+                        </span>
+                        <span className="tag">{entry.version.replace(/^v/i, "").replace(/\.0$/, "")}</span>
+                        <span className="d">{shortDate(entry.publishedAt)}</span>
+                      </span>
+                      <span className="feed-summary">{entry.summary}</span>
+                    </button>
+                  );
+                })}
+              </div>
             ) : (
               <p className="none">Release notes appear here once your games have published some.</p>
             )}

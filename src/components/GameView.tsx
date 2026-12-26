@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatPrice, type Entitlements, type Platform } from "../catalog";
 import type { GameRow } from "../lib/rows";
-import type { BuildChannel, Capability, PatchNote } from "../lib/tauri";
+import type { BuildChannel, Capability, PatchNote, VerifyReport } from "../lib/tauri";
 import {
   addOnRows,
   addonsFor,
@@ -13,6 +13,8 @@ import {
 import { formatDay, plainNotes } from "../lib/format";
 import type { Session } from "../platform/client";
 import { GameActivity } from "./GameActivity";
+import { KEY_ART } from "./home/keyart";
+import { gameKeyForRow } from "../lib/home";
 
 interface Props {
   row: GameRow;
@@ -24,6 +26,10 @@ interface Props {
   capabilities: ReadonlySet<Capability>;
   platform: Platform;
   busy: boolean;
+  launchArgs: string;
+  onSaveLaunchArgs: (value: string) => Promise<void> | void;
+  onToggleFavorite: () => void;
+  onVerify: () => Promise<VerifyReport>;
   onBack: () => void;
   onAction: () => void;
   onWeb: () => void;
@@ -35,7 +41,6 @@ interface Props {
   onRefreshBuilds?: () => void;
   changingBuild: boolean;
   onBuild: (channel: BuildChannel) => void;
-  /** The published installer can be downloaded again for this game on this system. */
   canReinstall: boolean;
   onReinstall: () => void;
   onUninstall: () => void;
@@ -57,6 +62,10 @@ export function GameView({
   location,
   capabilities,
   busy,
+  launchArgs,
+  onSaveLaunchArgs,
+  onToggleFavorite,
+  onVerify,
   onBack,
   onAction,
   onWeb,
@@ -73,7 +82,23 @@ export function GameView({
   onUninstall,
 }: Props): JSX.Element {
   const [confirming, setConfirming] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<VerifyReport | null>(null);
+  const [argsDraft, setArgsDraft] = useState(launchArgs);
+  const [argsStatus, setArgsStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    setArgsDraft(launchArgs);
+    setArgsStatus(null);
+  }, [launchArgs, row.product.id]);
+
+  useEffect(() => {
+    setVerifyResult(null);
+  }, [row.product.id]);
+
   const { product } = row;
+  const key = gameKeyForRow(product.id);
+  const heroArt = (key ? KEY_ART[key] : undefined) ?? product.art;
   const edition = catalog ? findLive(catalog, product.liveId) : null;
   const addons = catalog ? addOnRows(addonsFor(product, catalog), entitlements) : [];
   const tiers = catalog
@@ -89,49 +114,100 @@ export function GameView({
     .filter((platform) => platform !== "browser")
     .map((platform) => WHERE[platform] ?? platform);
   const installed = row.installedVersion !== null;
-  const shownNotes = notes.filter((note) => note.body.trim().length > 0).slice(0, 3);
+  const shownNotes = notes.filter((note) => note.body.trim().length > 0).slice(0, 4);
 
   const folder = capabilities.has("open_install_folder");
   const uninstall = capabilities.has("uninstall_product");
+  const canVerify = capabilities.has("verify_product");
+
+  const runVerify = async () => {
+    setVerifying(true);
+    setVerifyResult(null);
+    try {
+      const report = await onVerify();
+      setVerifyResult(report);
+    } catch (error) {
+      setVerifyResult({
+        ok: false,
+        status: "error",
+        checkedFiles: 0,
+        totalBytes: 0,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const saveArgs = async () => {
+    setArgsStatus(null);
+    try {
+      await onSaveLaunchArgs(argsDraft);
+      setArgsStatus("Launch options saved.");
+    } catch (error) {
+      setArgsStatus(error instanceof Error ? error.message : String(error));
+    }
+  };
 
   return (
-    <section>
+    <section style={{ ["--game-accent" as string]: product.accent }}>
       <div className="crumbs">
         <button type="button" className="textlink" onClick={onBack}>
           Library
         </button>{" "}
         / <span>{row.title}</span>
       </div>
-      <div className="gamehead">
-            {product.art ? <img className="game-art" src={product.art} alt="" /> : null}
-            <div className="grow">
-              <h1>
-                {row.title}
-              </h1>
-              <p>{row.blurb}</p>
-              {row.freeText ? <div className="sub owned">{row.freeText}</div> : null}
-            </div>
-            <div className="actions">
+
+      <div className="game-hero">
+        {heroArt ? <div className="game-hero-bg" style={{ backgroundImage: `url(${JSON.stringify(heroArt)})` }} /> : null}
+        <div className="game-hero-scrim" />
+        <div className="gamehead">
+          {heroArt ? <img className="game-art" src={heroArt} alt="" /> : null}
+          <div className="grow">
+            <div className="hero-meta-row">
+              {row.running ? (
+                <span className="live-pill">
+                  <i className="pulse-dot" />
+                  Now playing
+                </span>
+              ) : (
+                <span className={`state ${row.state.tone}`}>{row.state.label}</span>
+              )}
               <button
                 type="button"
-                className="btn p"
-                disabled={row.actionDisabled || busy}
-                onClick={onAction}
+                className={row.favorite ? "chip on" : "chip"}
+                aria-pressed={Boolean(row.favorite)}
+                onClick={onToggleFavorite}
               >
-                {busy ? "Opening..." : row.action.label}
+                {row.favorite ? "★ Favorited" : "☆ Favorite"}
               </button>
-              {row.extraDownload ? (
-                <button type="button" className="btn s" onClick={onExtraDownload}>
-                  {row.extraDownload.label}
-                </button>
-              ) : null}
-              {showWebSecondary ? (
-                <button type="button" className="btn s" onClick={onWeb}>
-                  Play in browser
-                </button>
-              ) : null}
             </div>
+            <h1>{row.title}</h1>
+            <p>{row.blurb}</p>
+            {row.freeText ? <div className="sub owned">{row.freeText}</div> : null}
           </div>
+          <div className="actions">
+            <button
+              type="button"
+              className="btn p hero-btn"
+              disabled={row.actionDisabled || busy}
+              onClick={onAction}
+            >
+              {busy ? "Opening..." : row.action.label}
+            </button>
+            {row.extraDownload ? (
+              <button type="button" className="btn s" onClick={onExtraDownload}>
+                {row.extraDownload.label}
+              </button>
+            ) : null}
+            {showWebSecondary ? (
+              <button type="button" className="btn s" onClick={onWeb}>
+                Play in browser
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </div>
 
       <div className="two game-layout">
         <div>
@@ -145,26 +221,17 @@ export function GameView({
           {shownNotes.length > 0 ? (
             <>
               <h2>Patch notes</h2>
-              <table>
-                <thead>
-                  <tr>
-                    <th style={{ width: 84 }}>Version</th>
-                    <th style={{ width: 96 }}>Date</th>
-                    <th>Changes</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shownNotes.map((note) => (
-                    <tr key={note.version}>
-                      <td>
-                        <b>{note.version}</b>
-                      </td>
-                      <td className="muted">{formatDay(note.publishedAt)}</td>
-                      <td className="wrap">{plainNotes(note.body)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="notes-timeline">
+                {shownNotes.map((note) => (
+                  <article className="note-card" key={note.version}>
+                    <header>
+                      <span className="tag">{note.version}</span>
+                      <span className="muted small">{formatDay(note.publishedAt)}</span>
+                    </header>
+                    <p>{plainNotes(note.body)}</p>
+                  </article>
+                ))}
+              </div>
             </>
           ) : null}
 
@@ -209,11 +276,7 @@ export function GameView({
                         <small className="muted">{addon.detail}</small>
                       </td>
                       <td>
-                        {addon.owned ? (
-                          <span className="owned">Owned</span>
-                        ) : (
-                          <span>{addon.priceText}</span>
-                        )}
+                        {addon.owned ? <span className="owned">Owned</span> : <span>{addon.priceText}</span>}
                       </td>
                       <td className="r">
                         {addon.owned ? null : (
@@ -229,9 +292,7 @@ export function GameView({
                       <td className="wrap">
                         <b>{tier.name}</b>
                         <br />
-                        <small className="muted">
-                          {tierDescription(tier, catalog as LiveCatalog)}
-                        </small>
+                        <small className="muted">{tierDescription(tier, catalog as LiveCatalog)}</small>
                       </td>
                       <td>{tierPrice(tier)}</td>
                       <td className="r">
@@ -256,10 +317,12 @@ export function GameView({
             <div className="panel build-options">
               <div className="build-option">
                 <h3>Desktop builds</h3>
-                <button type="button" className="textlink" onClick={onRefreshBuilds} disabled={changingBuild}>Check for builds</button>
+                <button type="button" className="textlink" onClick={onRefreshBuilds} disabled={changingBuild}>
+                  Check for builds
+                </button>
               </div>
               {buildOptions.map((build) => (
-                <div className="build-option" key={build.channel}>
+                <div className={build.current ? "build-option current" : "build-option"} key={build.channel}>
                   <div>
                     <b>{build.label}</b> <span className="muted">{build.version}</span>
                     {build.current ? <div className="sub owned">Installed</div> : null}
@@ -268,7 +331,7 @@ export function GameView({
                     type="button"
                     className="btn sm"
                     aria-label={`${build.action} ${build.label} ${build.version}`}
-                    disabled={changingBuild || busy}
+                    disabled={changingBuild || busy || Boolean(row.running)}
                     onClick={() => onBuild(build.channel)}
                   >
                     {build.action}
@@ -278,6 +341,7 @@ export function GameView({
               <p className="sub muted">Installing a different build replaces the app. Your saves stay on this device.</p>
             </div>
           ) : null}
+
           {row.desktop && installed ? (
             <div className="panel">
               <h3>Installed</h3>
@@ -293,6 +357,13 @@ export function GameView({
                 <span>Last played</span>
                 <span>{row.lastPlayed}</span>
               </div>
+
+              {verifyResult ? (
+                <div className={verifyResult.ok ? "verify-banner ok" : "verify-banner bad"} role="status">
+                  <b>{verifyResult.ok ? "Verified" : "Check failed"}:</b> {verifyResult.message}
+                </div>
+              ) : null}
+
               <div className="btnrow">
                 <button
                   type="button"
@@ -303,47 +374,81 @@ export function GameView({
                 >
                   Open folder
                 </button>
-                {buildOptions.length === 0 ? (
                 <button
                   type="button"
                   className="btn sm"
-                  disabled={!canReinstall || changingBuild}
-                  title={canReinstall ? undefined : "No verified installer is published for this system"}
-                  onClick={onReinstall}
+                  disabled={!canVerify || verifying}
+                  onClick={() => void runVerify()}
                 >
-                  Reinstall
+                  {verifying ? "Checking..." : "Verify files"}
                 </button>
+                {buildOptions.length === 0 ? (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={!canReinstall || changingBuild || Boolean(row.running)}
+                    onClick={onReinstall}
+                  >
+                    Reinstall
+                  </button>
                 ) : null}
-                {confirming ? (
-                  <button
-                    type="button"
-                    className="btn sm danger"
-                    onClick={() => {
-                      setConfirming(false);
-                      onUninstall();
-                    }}
-                  >
-                    Confirm uninstall
+                <button
+                  type="button"
+                  className="btn sm danger"
+                  disabled={!uninstall || Boolean(row.running)}
+                  title={row.running ? "Close the game before uninstalling" : undefined}
+                  onClick={() => setConfirming(true)}
+                >
+                  Uninstall
+                </button>
+              </div>
+
+              {confirming ? (
+                <div className="confirm-box">
+                  <p>
+                    Remove <b>{row.title}</b> from this device? Your saves stay safe outside the game folder.
+                  </p>
+                  <div className="btnrow">
+                    <button
+                      type="button"
+                      className="btn sm danger"
+                      onClick={() => {
+                        setConfirming(false);
+                        onUninstall();
+                      }}
+                    >
+                      Confirm uninstall
+                    </button>
+                    <button type="button" className="btn sm" onClick={() => setConfirming(false)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="launch-args-box">
+                <label htmlFor={`launch-args-${product.id}`} className="small muted">
+                  Launch options
+                </label>
+                <div className="btnrow">
+                  <input
+                    id={`launch-args-${product.id}`}
+                    type="text"
+                    value={argsDraft}
+                    placeholder="e.g. --windowed"
+                    onChange={(event) => setArgsDraft(event.target.value)}
+                  />
+                  <button type="button" className="btn sm" onClick={() => void saveArgs()}>
+                    Save
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn sm danger"
-                    disabled={!uninstall}
-                    title={uninstall ? undefined : "Not available in this version of the launcher"}
-                    onClick={() => setConfirming(true)}
-                  >
-                    Uninstall
-                  </button>
-                )}
+                </div>
+                {argsStatus ? <div className="sub">{argsStatus}</div> : null}
               </div>
             </div>
           ) : null}
-          <div className="panel" style={{ marginTop: installed ? 12 : 0 }}>
+
+          <div className="panel">
             <h3>Where you can play</h3>
-            {onRefreshBuilds && buildOptions.length === 0 ? (
-              <button type="button" className="textlink" onClick={onRefreshBuilds} disabled={changingBuild}>Check for builds</button>
-            ) : null}
             <div className="kv">
               {desktopPlatforms.length > 0 ? (
                 <>
@@ -359,12 +464,11 @@ export function GameView({
               ) : null}
             </div>
           </div>
-          {installed && canReinstall && buildOptions.length === 0 ? (
-            <div className="note" style={{ marginTop: 12 }}>
-              Reinstall downloads the published installer again, checks it against its checksum and runs it
-              over the current install. Saves are not touched.
-            </div>
-          ) : null}
+
+          <div className="note">
+            Reinstall downloads the published installer again, checks it against its checksum and runs it over the
+            current install. Saves are not touched.
+          </div>
         </aside>
       </div>
     </section>

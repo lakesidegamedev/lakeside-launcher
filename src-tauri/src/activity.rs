@@ -8,7 +8,7 @@ use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -142,14 +142,48 @@ pub fn flush(app: &AppHandle) {
 }
 
 fn start(app: &AppHandle, id: &str) {
-    app.state::<Activity>().ledger.lock().unwrap().start(id);
+    let running: Vec<String> = {
+        let activity = app.state::<Activity>();
+        let mut ledger = activity.ledger.lock().unwrap();
+        ledger.start(id);
+        let mut list: Vec<String> = ledger.running.keys().cloned().collect();
+        list.sort();
+        list
+    };
+    let _ = app.emit("running-changed", running);
 }
 
 fn finish(app: &AppHandle, id: &str) {
+    let running: Vec<String> = {
+        let activity = app.state::<Activity>();
+        let mut ledger = activity.ledger.lock().unwrap();
+        ledger.finish(id);
+        activity.save(&mut ledger);
+        let mut list: Vec<String> = ledger.running.keys().cloned().collect();
+        list.sort();
+        list
+    };
+    let _ = app.emit("running-changed", running);
+}
+
+pub fn is_running(app: &AppHandle, product_id: &str) -> bool {
+    let id = game_id(product_id);
+    app.state::<Activity>()
+        .ledger
+        .lock()
+        .unwrap()
+        .running
+        .contains_key(id)
+}
+
+#[tauri::command]
+pub fn running_products(app: AppHandle, window: WebviewWindow) -> Result<Vec<String>, String> {
+    launcher_only(&window)?;
     let activity = app.state::<Activity>();
-    let mut ledger = activity.ledger.lock().unwrap();
-    ledger.finish(id);
-    activity.save(&mut ledger);
+    let ledger = activity.ledger.lock().unwrap();
+    let mut list: Vec<String> = ledger.running.keys().cloned().collect();
+    list.sort();
+    Ok(list)
 }
 
 pub fn watch_process(app: &AppHandle, product: &str, mut child: std::process::Child) {
