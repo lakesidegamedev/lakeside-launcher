@@ -15,7 +15,7 @@
 // production.
 
 import { createPrivateKey, sign } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /**
@@ -215,15 +215,24 @@ async function main() {
   if (previews) manifest.previews = buildManifest({ releases: previews, channel: "preview" }).products;
   const body = `${JSON.stringify(manifest, null, 2)}\n`;
 
-  await mkdir(dirname(options.out), { recursive: true });
-  await writeFile(options.out, body);
-
+  // Sign before writing anything. The previous order wrote the manifest
+  // first and signed after, so a signing failure left a fresh manifest
+  // beside a stale .sig and every launcher rejected the pair.
   const key = process.env.LAUNCHER_MANIFEST_KEY;
-  if (key) {
-    const signature = signBytes(body, key);
-    await writeFile(`${options.out}.sig`, `${signature}\n`);
+  const signature = key ? signBytes(body, key) : null;
+
+  await mkdir(dirname(options.out), { recursive: true });
+  const bodyTmp = `${options.out}.tmp`;
+  const sigTmp = `${options.out}.sig.tmp`;
+  await writeFile(bodyTmp, body);
+  if (signature) await writeFile(sigTmp, `${signature}\n`);
+  await rename(bodyTmp, options.out);
+  if (signature) {
+    await rename(sigTmp, `${options.out}.sig`);
     console.log(`wrote ${options.out} and ${options.out}.sig with ${Object.keys(manifest.products).length} products`);
   } else {
+    // An unsigned manifest must not inherit a previous run's signature.
+    await rm(`${options.out}.sig`, { force: true });
     console.warn("warning: LAUNCHER_MANIFEST_KEY is unset; wrote an unsigned manifest and no .sig");
     console.log(`wrote ${options.out} with ${Object.keys(manifest.products).length} products`);
   }
