@@ -1,4 +1,4 @@
-# lakeside-launcher
+# Lakeside Launcher
 
 The Lakeside Games launcher: one library, one account and one update path for
 our web and native games.
@@ -331,3 +331,11 @@ from the studio repositories opted in through `studioPreview` in
 `v2.0.0-preview.3` and attach the platform installers. The manifest only lists
 preview assets that have a SHA-256 digest. Partner release feeds continue to
 use their existing Full builds.
+
+## Contributing and license
+
+Bug reports are welcome as issues. Ask before writing code: see the
+[contributing guide](https://github.com/lakesidegamedev/.github/blob/main/CONTRIBUTING.md).
+
+The launcher is proprietary. The source is published for inspection and evaluation only. See
+[LICENSE.md](LICENSE.md).
