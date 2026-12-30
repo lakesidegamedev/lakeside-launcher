@@ -1,7 +1,7 @@
 {
   "name": "lakeside-launcher",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The Lakeside Games launcher: library, store and account shell for web and native games",
   "license": "UNLICENSED",
   "type": "module",

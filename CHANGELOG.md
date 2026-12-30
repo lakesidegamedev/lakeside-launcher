@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.1.0 (2026-12-30)
+
 - Andy for desktop appears for accounts that have been given it: install it from its page, and newer builds install by themselves whenever it is closed.
 - Updating or reinstalling notices a program that is already open even when it was started outside the launcher.
 
