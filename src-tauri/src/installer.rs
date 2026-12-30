@@ -85,6 +85,7 @@ pub fn registry_display_names(product_id: &str) -> &'static [&'static str] {
         "grand-century-desktop" => &["Grand Century", "GrandCentury"],
         // Inno writes "Urban Sprawl <version>"; see display_name_is_prefix.
         "urban-sprawl" => &["Urban Sprawl"],
+        "andy-desktop" => &["Andy"],
         _ => &[],
     }
 }
@@ -101,6 +102,7 @@ pub fn registry_executable_name(product_id: &str) -> Option<&'static str> {
     match product_id {
         "urban-sprawl" => Some("urban-sprawl.exe"),
         "grand-century-desktop" => Some("grandcentury-desktop.exe"),
+        "andy-desktop" => Some("andy-desktop.exe"),
         _ => None,
     }
 }

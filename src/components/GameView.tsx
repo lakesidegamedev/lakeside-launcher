@@ -215,12 +215,14 @@ export function GameView({
 
       <div className="two game-layout">
         <div>
-          <GameActivity
-            key={session ? `${session.provider}:${session.username}` : "guest"}
-            session={session}
-            productId={product.id}
-            playtime={row.playtime}
-          />
+          {product.tool ? null : (
+            <GameActivity
+              key={session ? `${session.provider}:${session.username}` : "guest"}
+              session={session}
+              productId={product.id}
+              playtime={row.playtime}
+            />
+          )}
 
           {shownNotes.length > 0 ? (
             <>

@@ -3,6 +3,21 @@
 
 import type { BuildChannel } from "./tauri";
 
+/**
+ * Programs whose newer build should be installed now without being asked.
+ * Each version is tried once, so a failed update waits for the player.
+ */
+export function dueAutoUpdates<T extends { id: string; autoUpdate?: boolean }>(
+  products: readonly T[],
+  newer: (product: T) => string | null,
+  tried: ReadonlySet<string>,
+): readonly { product: T; version: string }[] {
+  return products.flatMap((product) => {
+    const version = product.autoUpdate ? newer(product) : null;
+    return version && !tried.has(`${product.id} ${version}`) ? [{ product, version }] : [];
+  });
+}
+
 export type DownloadStatus = "queued" | "running" | "paused" | "done" | "failed";
 
 export const SPARKLINE_SAMPLES = 30;

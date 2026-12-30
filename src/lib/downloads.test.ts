@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activeDownloads,
+  dueAutoUpdates,
   applyProgress,
   moveDownloadUp,
   newDownload,
@@ -43,5 +44,16 @@ describe("download queue helpers", () => {
     const reordered = moveDownloadUp(queue, "us");
     expect(reordered.map((i) => i.id)).toEqual(["ahd", "us", "cw"]);
     expect(moveDownloadUp(reordered, "ahd").map((i) => i.id)).toEqual(["ahd", "us", "cw"]);
+  });
+});
+
+describe("automatic updates", () => {
+  const andy = { id: "andy", autoUpdate: true };
+  const game = { id: "game" };
+  it("takes only programs that ask for it, and each version once", () => {
+    const newer = () => "3.4.0";
+    expect(dueAutoUpdates([andy, game], newer, new Set())).toEqual([{ product: andy, version: "3.4.0" }]);
+    expect(dueAutoUpdates([andy], newer, new Set(["andy 3.4.0"]))).toEqual([]);
+    expect(dueAutoUpdates([andy], () => null, new Set())).toEqual([]);
   });
 });

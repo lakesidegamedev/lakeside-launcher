@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CATALOG,
   PRODUCTS_BY_ID,
@@ -46,6 +46,7 @@ import {
   openWebGame,
   pauseDownload,
   readPlaytime,
+  productInUse,
   runningProducts,
   savePreferences,
   setBandwidthLimit,
@@ -73,6 +74,7 @@ import { formatPrice } from "./catalog";
 import {
   activeDownloads,
   applyProgress,
+  dueAutoUpdates,
   moveDownloadUp,
   newDownload,
   nextToStart,
@@ -817,6 +819,48 @@ export function App(): JSX.Element {
     enqueueInstall(product, channel);
   }
 
+  // Programs that keep themselves current: look for a newer build every half hour,
+  // and install it once the program is closed.
+  const hasAutoUpdate = catalogProducts.some((product) => product.autoUpdate && installed[product.id]);
+  useEffect(() => {
+    if (!isDesktop() || !hasAutoUpdate) return;
+    const timer = setInterval(() => setBuildRefresh((refresh) => refresh + 1), 1_800_000);
+    return () => clearInterval(timer);
+  }, [hasAutoUpdate]);
+  const autoUpdated = useRef<Set<string>>(new Set());
+  const autoUpdates = dueAutoUpdates(
+    catalogProducts,
+    (product) => (installed[product.id] && hasUpdate(product) && canInstall(product) ? latestVersion(product) : null),
+    autoUpdated.current,
+  );
+  const autoUpdateKey = autoUpdates.map((entry) => `${entry.product.id} ${entry.version}`).join(",");
+  useEffect(() => {
+    if (!isDesktop() || !autoUpdateKey) return;
+    let cancelled = false;
+    const attempt = () => {
+      for (const { product, version } of autoUpdates) {
+        const key = `${product.id} ${version}`;
+        if (autoUpdated.current.has(key)) continue;
+        void productInUse(product.id)
+          .then((open) => {
+            if (cancelled || open || autoUpdated.current.has(key)) return;
+            autoUpdated.current.add(key);
+            enqueueInstall(product);
+          })
+          .catch(() => {
+            // Update stays one press away.
+          });
+      }
+    };
+    attempt();
+    const timer = setInterval(attempt, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoUpdateKey]);
+
   // Run queued installs one at a time.
   const startId = nextToStart(downloads);
   useEffect(() => {
@@ -1056,6 +1100,7 @@ export function App(): JSX.Element {
       },
       t,
     );
+    if (product.tool && action.kind === "launch") action = { kind: "launch", label: t("action.open") };
     let actionDisabled = action.kind === "none";
     if (desktop && comingTonight(desktop) && !installing) {
       action = {

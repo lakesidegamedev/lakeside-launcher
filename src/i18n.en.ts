@@ -68,6 +68,7 @@ export const EN = {
   "action.installing": "Installing...",
   "action.installingPercent": "Installing {percent}%",
   "action.update": "Update",
+  "action.open": "Open",
   "action.play": "Play",
   "action.install": "Install",
   "action.playInBrowser": "Play in browser",
