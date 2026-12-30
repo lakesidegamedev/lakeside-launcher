@@ -365,6 +365,11 @@ export async function savePreferences(
   return invoke<import("./preferences").LauncherPreferences>("save_preferences", { preferences });
 }
 
+/** Whether a product is open now, including one started outside the launcher. */
+export async function productInUse(productId: string): Promise<boolean> {
+  return invoke<boolean>("product_in_use", { productId });
+}
+
 export async function runningProducts(): Promise<string[]> {
   return invoke<string[]>("running_products");
 }

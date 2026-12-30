@@ -15,6 +15,7 @@ pub const PRODUCT_IDS: &[&str] = &[
     "urban-sprawl",
     "margin-of-victory",
     "grand-century-desktop",
+    "andy-desktop",
 ];
 
 pub fn known_product(product_id: &str) -> bool {
@@ -30,6 +31,7 @@ pub fn product_dir_relative(product_id: &str, os: &str) -> Option<&'static str> 
         ("windows", "corporate-warfare") => Some("Programs/Corporate Warfare"),
         ("windows", "urban-sprawl") => Some("Programs/Urban Sprawl"),
         ("windows", "grand-century-desktop") => Some("GrandCentury"),
+        ("windows", "andy-desktop") => Some("Andy"),
         ("linux", "corporate-warfare") => Some("CorporateWarfare"),
         ("linux", "urban-sprawl") => Some("UrbanSprawl"),
         ("linux", "grand-century-desktop") => Some("GrandCentury"),

@@ -1,4 +1,5 @@
 import ahdArt from "./assets/media/ahd-map.webp";
+import andyArt from "./assets/media/andy-orb.jpg";
 import corporateWarfareArt from "./assets/media/cw-goods.jpg";
 import grandCenturyArt from "./assets/media/gc-world.webp";
 import marginOfVictoryArt from "./assets/media/mov-night.jpg";
@@ -70,6 +71,10 @@ export interface Product {
    * shown signed out, and has no Buy action anywhere.
    */
   staffOnly?: boolean;
+  /** A program, not a game: opened rather than played, with no achievements or saves. */
+  tool?: boolean;
+  /** Newer builds install by themselves whenever the program is closed. */
+  autoUpdate?: boolean;
   accent: string;
   mark: string;
   art: string | null;
@@ -229,6 +234,31 @@ export const CATALOG: readonly Product[] = [
     mark: "GC",
     art: grandCenturyArt,
     installSizeMb: null,
+  },
+  {
+    // The studio assistant. Shown only to an account that was given it.
+    id: "andy-desktop",
+    game: "andy",
+    title: "Andy",
+    blurb: "The studio assistant",
+    delivery: "native",
+    platforms: ["windows", "macos"],
+    entitlementIds: ["andy-desktop"],
+    liveId: null,
+    webUrl: null,
+    executables: {
+      // Per-user NSIS install into %LOCALAPPDATA%\Andy.
+      windows: "Andy/andy-desktop.exe",
+    },
+    authenticatedDownload: true,
+    staffOnly: true,
+    tool: true,
+    autoUpdate: true,
+    storeUrl: "https://lakesidegames.net/account",
+    accent: "#8fa6d8",
+    mark: "A",
+    art: andyArt,
+    installSizeMb: 12,
   },
 ];
 

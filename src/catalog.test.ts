@@ -42,7 +42,7 @@ describe("catalog integrity", () => {
     for (const entry of CATALOG) {
       if (entry.delivery === "native" && !entry.registryApp) {
         expect(entry.executables?.windows, entry.id).toBeTruthy();
-        expect(entry.executables?.linux, entry.id).toBeTruthy();
+        if (entry.platforms.includes("linux")) expect(entry.executables?.linux, entry.id).toBeTruthy();
       }
     }
   });
@@ -187,5 +187,22 @@ describe("Urban Sprawl", () => {
     }
     expect(libraryProducts(owner).map((entry) => entry.id)).toContain("urban-sprawl");
     expect(canLaunchDesktop(product("urban-sprawl"), owner)).toBe(true);
+  });
+});
+
+describe("Andy", () => {
+  it("is seen only by an account that was given it", () => {
+    const ids = (ents: Entitlements) => visibleProducts(ents).map((entry) => entry.id);
+    expect(ids({})).not.toContain("andy-desktop");
+    expect(ids({ "corporate-warfare": "owned" })).not.toContain("andy-desktop");
+    expect(ids({ "andy-desktop": "refunded" })).not.toContain("andy-desktop");
+    expect(ids({ "andy-desktop": "owned" })).toContain("andy-desktop");
+  });
+
+  it("installs from the account and keeps itself current", () => {
+    const andy = product("andy-desktop");
+    expect(andy.authenticatedDownload).toBe(true);
+    expect(andy.autoUpdate).toBe(true);
+    expect(executableFor(andy, "windows")).toBe("Andy/andy-desktop.exe");
   });
 });

@@ -70,6 +70,7 @@ export const PT: TranslationCatalog = {
   "action.installing": "Instalando...",
   "action.installingPercent": "Instalando {percent}%",
   "action.update": "Atualizar",
+  "action.open": "Abrir",
   "action.play": "Jogar",
   "action.install": "Instalar",
   "action.playInBrowser": "Jogar no navegador",

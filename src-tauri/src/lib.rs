@@ -318,6 +318,8 @@ fn installed_executable(product_id: &str) -> Option<&'static str> {
         "ahd" => Some("AHDClient/ahdclient-desktop.exe"),
         // Tauri NSIS, per user: %LOCALAPPDATA%\GrandCentury\grandcentury-desktop.exe.
         "grand-century-desktop" => Some("GrandCentury/grandcentury-desktop.exe"),
+        // Tauri NSIS, per user: %LOCALAPPDATA%\Andy\andy-desktop.exe.
+        "andy-desktop" => Some("Andy/andy-desktop.exe"),
         other => installer::windows_inno_executable(other),
     }
 }
@@ -1506,7 +1508,7 @@ fn installed_products(app: AppHandle) -> HashMap<String, InstalledProduct> {
 
     #[cfg(target_os = "windows")]
     {
-        for product_id in ["ahd", "corporate-warfare", "urban-sprawl", "grand-century-desktop"] {
+        for product_id in ["ahd", "corporate-warfare", "urban-sprawl", "grand-century-desktop", "andy-desktop"] {
             let Some(executable) = installed_executable(product_id) else {
                 continue;
             };
@@ -1644,6 +1646,35 @@ fn set_bandwidth_limit(
     control.set_bandwidth_limit(bytes_per_sec.min(1_000_000_000));
 }
 
+/// Whether a product is open now, however it was started. Windows refuses to
+/// open a running program for writing, so one the launcher did not start (a
+/// shortcut, a start with the system) is noticed too.
+#[tauri::command]
+fn product_in_use(app: AppHandle, product_id: String) -> bool {
+    if activity::is_running(&app, &product_id) {
+        return true;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        installed_executable(&product_id)
+            .and_then(|executable| resolve_game_binary(&install_root(&app), &product_id, executable).ok())
+            .is_some_and(|binary| file_is_held(&binary))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn file_is_held(path: &Path) -> bool {
+    // ERROR_SHARING_VIOLATION
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .is_err_and(|error| error.raw_os_error() == Some(32))
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn install_release(
@@ -1660,8 +1691,8 @@ async fn install_release(
     channel: Option<installer::BuildChannel>,
     resume: Option<bool>,
 ) -> Result<InstallResult, String> {
-    if activity::is_running(&app, &product_id) {
-        return Err("Close the running game before updating or reinstalling it.".to_string());
+    if product_in_use(app.clone(), product_id.clone()) {
+        return Err("Close it before updating or reinstalling it.".to_string());
     }
     let channel = channel.unwrap_or_default();
     let (source, version, sha256, file_name, kind) = match commercial_id {
@@ -2118,6 +2149,7 @@ pub fn run() {
             account_release,
             is_installed,
             install_release,
+            product_in_use,
             pause_download,
             cancel_download,
             set_bandwidth_limit,

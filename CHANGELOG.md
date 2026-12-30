@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Andy for desktop appears for accounts that have been given it: install it from its page, and newer builds install by themselves whenever it is closed.
+- Updating or reinstalling notices a program that is already open even when it was started outside the launcher.
+
 ## 1.0.0 (2026-12-26)
 
 - Per-game **Save Backups** backend (`src-tauri/src/saves.rs`) and UI panel (`list_save_backups`, `create_save_backup`, `restore_save_backup`, `delete_save_backup`) with running-game restore guards, strict path/symlink validation, and 256 MiB snapshot caps.
